@@ -61,8 +61,8 @@ fewer of the big mazes than a full one.
 top of `train.py`.
 
 `--window 11` gives the mouse an 11×11 view instead of 7×7, `--features 64 32` widens the second hidden layer,
-and `--half` writes the file in half precision. **The app only plays 7×7 models so far**, and so do `benchmark`
-and `compare`.
+and `--half` writes the file in half precision. The app plays 7×7 models (`mauze-ai-v1`) and 11×11 ones
+(`mauze-ai-v2`), and so do `benchmark` and `compare`. Any other window is for experiments only.
 
 If a run stops, start it again with the same options and `--resume`. It carries on from the `.checkpoint.pt` file
 next to the model, which is saved at every progress line, as if it had never stopped. Checkpoints hold
@@ -97,7 +97,7 @@ between finished models.** Tuning on those mazes would make them useless for it.
 
 ## How it works
 
-**What the mouse knows.** Only the `mauze-ai-v1` observation: the walls and visit counts in a 7×7 window,
+**What the mouse knows.** Only its contract's observation: the walls and visit counts in a 7×7 or 11×11 window,
 the way it came, and the direction of the exit. It has no map and no memory beyond those visit counts.
 
 **Exact labels.** Every maze here is a tree, so each wrong turn has a known price: the mouse walks that

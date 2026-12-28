@@ -1,10 +1,10 @@
 import {
   ACTION_DIM,
-  MAUZE_AI_CONTRACT_VERSION,
+  MAUZE_AI_V1,
+  MODEL_CONTRACTS,
+  type ModelContract,
   OBS_HEADER_DIM,
   OBS_PATCH_CHANNELS,
-  OBS_TOTAL_DIM,
-  OBS_WINDOW_SIZE,
 } from './contract';
 import type { ParsedSafetensorsFile, ParsedTensor, SafetensorsDtype } from './safetensors';
 
@@ -18,7 +18,7 @@ export class ModelContractError extends Error {
 }
 
 export interface AiModelMetadata {
-  contractVersion: typeof MAUZE_AI_CONTRACT_VERSION;
+  contractVersion: string;
   filename: string;
   byteSize: number;
   architecture: string;
@@ -33,10 +33,8 @@ export interface AiModelMetadata {
 
 export interface CompiledMauzeModel {
   readonly metadata: AiModelMetadata;
-  /**
-   * Run a forward pass on a `mauze-ai-v1` observation (length 257)
-   * and return raw [N, E, S, W] logits (length 4).
-   */
+  readonly contract: ModelContract;
+  /** Run a forward pass on an observation of `contract` and return raw [N, E, S, W] logits (length 4). */
   forward(obs: Float32Array, outLogits?: Float32Array): Float32Array;
 }
 
@@ -283,18 +281,27 @@ function sortLayerPrefixes(prefixes: string[]): string[] {
   return indexed.map((item) => item.prefix);
 }
 
+/** The contract a file names in its metadata, or `mauze-ai-v1` if it names none. */
+function findContract({ metadata, filename }: ParsedSafetensorsFile): ModelContract {
+  const declared = metadata.contract ?? metadata.format_version;
+  if (!declared) return MAUZE_AI_V1;
+  const contract = MODEL_CONTRACTS.find(({ version }) => version === declared);
+  if (!contract) {
+    const known = MODEL_CONTRACTS.map(({ version }) => `"${version}"`).join(' or ');
+    throw new ModelContractError(`Unsupported model contract "${declared}" in "${filename}" (expected ${known}).`);
+  }
+  return contract;
+}
+
 /**
- * Validate a parsed .safetensors file against the `mauze-ai-v1` Observation/Action Contract
+ * Validate a parsed .safetensors file against the contract it names
  * and compile a fast zero-allocation forward inference runner.
  */
 export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauzeModel {
-  // Check explicit contract version if declared in __metadata__
-  const declaredContract = parsed.metadata.contract ?? parsed.metadata.format_version;
-  if (declaredContract && declaredContract !== MAUZE_AI_CONTRACT_VERSION) {
-    throw new ModelContractError(
-      `Unsupported model contract "${declaredContract}" in "${parsed.filename}" (expected "${MAUZE_AI_CONTRACT_VERSION}").`,
-    );
-  }
+  const contract = findContract(parsed);
+  const { observationDim, windowSize } = contract;
+  const patchShape = `[${OBS_PATCH_CHANNELS}, ${windowSize}, ${windowSize}]`;
+  const contractError = (message: string) => new ModelContractError(`${message} Contract: ${contract.version}.`);
 
   const activation = parseActivation(parsed.metadata.activation);
   const ignoredAuxiliaryTensors: string[] = [];
@@ -339,8 +346,8 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
       const prefix = `layer_${idx}`;
       biasMap.set(prefix, tensor);
     } else {
-      throw new ModelContractError(
-        `Unrecognized tensor "${name}" (shape [${tensor.shape.join(', ')}]). Expected "<layer>.weight" and optional "<layer>.bias" adhering to ${MAUZE_AI_CONTRACT_VERSION}.`,
+      throw contractError(
+        `Unrecognized tensor "${name}" (shape [${tensor.shape.join(', ')}]). Expected "<layer>.weight" and optional "<layer>.bias".`,
       );
     }
   }
@@ -348,15 +355,15 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
   // Verify no orphan biases without weights
   for (const [biasPrefix, biasTensor] of biasMap.entries()) {
     if (!weightMap.has(biasPrefix)) {
-      throw new ModelContractError(
+      throw contractError(
         `Bias tensor "${biasTensor.name}" has no matching weight tensor "${biasPrefix}.weight".`,
       );
     }
   }
 
   if (orderedPrefixes.length === 0) {
-    throw new ModelContractError(
-      `No policy weight tensors found in "${parsed.filename}". Expected Linear ([out, ${OBS_TOTAL_DIM}] -> ... -> [${ACTION_DIM}, hidden]) or Conv2d+Linear weights.`,
+    throw contractError(
+      `No policy weight tensors found in "${parsed.filename}". Expected Linear ([out, ${observationDim}] -> ... -> [${ACTION_DIM}, hidden]) or Conv2d+Linear weights.`,
     );
   }
 
@@ -369,7 +376,7 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
     const w = weightMap.get(prefix)!;
     if (w.shape.length === 4) {
       if (seenLinear) {
-        throw new ModelContractError(
+        throw contractError(
           `Conv2d tensor "${w.name}" appears after Linear layers; convolutional feature extractors must precede Linear layers.`,
         );
       }
@@ -378,14 +385,14 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
       seenLinear = true;
       rawLinearPrefixes.push(prefix);
     } else {
-      throw new ModelContractError(
+      throw contractError(
         `Tensor "${w.name}" has unsupported rank ${w.shape.length} (shape [${w.shape.join(', ')}]). Expected 2D Linear [out, in] or 4D Conv2d [outC, inC, kH, kW].`,
       );
     }
   }
 
   if (rawLinearPrefixes.length === 0) {
-    throw new ModelContractError(
+    throw contractError(
       `Model "${parsed.filename}" has Conv2d tensors but no Linear policy head outputting ${ACTION_DIM} action logits.`,
     );
   }
@@ -411,8 +418,8 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
     let matchedConcatHeader = true;
 
     for (const mode of candidateModes) {
-      let h: number = OBS_WINDOW_SIZE;
-      let w: number = OBS_WINDOW_SIZE;
+      let h = windowSize;
+      let w = windowSize;
       let prevC: number = OBS_PATCH_CHANNELS;
       let validSpatial = true;
 
@@ -421,11 +428,11 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
         const [outC, inC, kH, kW] = wt.shape;
         if (inC !== prevC) {
           if (prefix === rawConvPrefixes[0]) {
-            throw new ModelContractError(
-              `First Conv2d layer "${wt.name}" expects ${inC} input channels (shape [${wt.shape.join(', ')}]), expected ${OBS_PATCH_CHANNELS} channels for the [5, 7, 7] ego patch (${MAUZE_AI_CONTRACT_VERSION}).`,
+            throw contractError(
+              `First Conv2d layer "${wt.name}" expects ${inC} input channels (shape [${wt.shape.join(', ')}]), expected ${OBS_PATCH_CHANNELS} channels for the ${patchShape} ego patch.`,
             );
           }
-          throw new ModelContractError(
+          throw contractError(
             `Conv2d channel mismatch: "${wt.name}" expects ${inC} input channels, but previous Conv2d output has ${prevC} channels.`,
           );
         }
@@ -456,8 +463,8 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
 
     if (!matchedMode) {
       const firstConv = weightMap.get(rawConvPrefixes[0])!;
-      throw new ModelContractError(
-        `CNN-to-Linear shape mismatch: "${firstLinearW.name}" expects ${targetFirstLinearIn} input features (shape [${firstLinearW.shape.join(', ')}]), which does not match flattened Conv2d output (+ ${OBS_HEADER_DIM} scalar header features) from "${firstConv.name}" on the [5, 7, 7] patch.`,
+      throw contractError(
+        `CNN-to-Linear shape mismatch: "${firstLinearW.name}" expects ${targetFirstLinearIn} input features (shape [${firstLinearW.shape.join(', ')}]), which does not match flattened Conv2d output (+ ${OBS_HEADER_DIM} scalar header features) from "${firstConv.name}" on the ${patchShape} patch.`,
       );
     }
 
@@ -468,7 +475,7 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
       const bt = biasMap.get(prefix) ?? null;
       const [outC, inC, kH, kW] = wt.shape;
       if (bt && (bt.shape.length !== 1 || bt.shape[0] !== outC)) {
-        throw new ModelContractError(
+        throw contractError(
           `Conv2d bias "${bt.name}" has shape [${bt.shape.join(', ')}], expected [${outC}].`,
         );
       }
@@ -497,34 +504,36 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
     const [outFeatures, inFeatures] = wt.shape;
 
     if (outFeatures <= 0 || inFeatures <= 0) {
-      throw new ModelContractError(
+      throw contractError(
         `Linear tensor "${wt.name}" has invalid shape [${wt.shape.join(', ')}].`,
       );
     }
 
-    if (i === 0 && convLayers.length === 0 && inFeatures !== OBS_TOTAL_DIM) {
-      // Detect transposed [257, H] mistake to give an extra-helpful message
-      if (outFeatures === OBS_TOTAL_DIM && bt && bt.shape[0] !== OBS_TOTAL_DIM) {
-        throw new ModelContractError(
-          `Input layer "${wt.name}" has transposed shape [${outFeatures}, ${inFeatures}] with bias [${bt.shape.join(', ')}]. SafeTensors/PyTorch Linear weights must have shape [out_features, ${OBS_TOTAL_DIM}].`,
+    if (i === 0 && convLayers.length === 0 && inFeatures !== observationDim) {
+      // Detect transposed [inputs, H] mistake to give an extra-helpful message
+      if (outFeatures === observationDim && bt && bt.shape[0] !== observationDim) {
+        throw contractError(
+          `Input layer "${wt.name}" has transposed shape [${outFeatures}, ${inFeatures}] with bias [${bt.shape.join(', ')}]. SafeTensors/PyTorch Linear weights must have shape [out_features, ${observationDim}].`,
         );
       }
-      throw new ModelContractError(
-        `Input layer "${wt.name}" expects ${inFeatures} features (shape [${wt.shape.join(', ')}]), but ${MAUZE_AI_CONTRACT_VERSION} provides ${OBS_TOTAL_DIM} observation features (12 ego header + 5×7×7 local patch).`,
+      const fitting = MODEL_CONTRACTS.find((other) => other.observationDim === inFeatures);
+      const hint = fitting ? ` It would fit ${fitting.version}: name that contract in the file's metadata.` : '';
+      throw contractError(
+        `Input layer "${wt.name}" expects ${inFeatures} features (shape [${wt.shape.join(', ')}]), but ${contract.version} provides ${observationDim} observation features (${OBS_HEADER_DIM} ego header + ${patchShape} local patch).${hint}`,
       );
     }
 
     if (i > 0) {
       const prev = linearLayers[i - 1];
       if (inFeatures !== prev.outFeatures) {
-        throw new ModelContractError(
+        throw contractError(
           `Hidden layer shape mismatch: "${prev.name}.weight" outputs ${prev.outFeatures} features, but "${wt.name}" expects ${inFeatures} input features (shape [${wt.shape.join(', ')}]).`,
         );
       }
     }
 
     if (bt && (bt.shape.length !== 1 || bt.shape[0] !== outFeatures)) {
-      throw new ModelContractError(
+      throw contractError(
         `Bias tensor "${bt.name}" has shape [${bt.shape.join(', ')}], expected [${outFeatures}] to match "${wt.name}".`,
       );
     }
@@ -558,15 +567,15 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
 
   const finalLayer = linearLayers[linearLayers.length - 1];
   if (finalLayer.outFeatures !== ACTION_DIM) {
-    throw new ModelContractError(
-      `Action head "${finalLayer.name}.weight" outputs ${finalLayer.outFeatures} values (shape [${finalLayer.outFeatures}, ${finalLayer.inFeatures}]), expected ${ACTION_DIM} logits mapped to [N, E, S, W] (${MAUZE_AI_CONTRACT_VERSION}).`,
+    throw contractError(
+      `Action head "${finalLayer.name}.weight" outputs ${finalLayer.outFeatures} values (shape [${finalLayer.outFeatures}, ${finalLayer.inFeatures}]), expected ${ACTION_DIM} logits mapped to [N, E, S, W].`,
     );
   }
 
   // Preallocate intermediate ping-pong Float32Array buffers for zero-GC forward passes
   const convBuffers: Float32Array[] = [];
-  let spatialH: number = OBS_WINDOW_SIZE;
-  let spatialW: number = OBS_WINDOW_SIZE;
+  let spatialH = windowSize;
+  let spatialW = windowSize;
   for (const conv of convLayers) {
     spatialH = spatialH + 2 * conv.paddingH - conv.kernelH + 1;
     spatialW = spatialW + 2 * conv.paddingW - conv.kernelW + 1;
@@ -597,7 +606,7 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
   archParts.push(`${convLayers.length > 0 ? 'MLP' : 'MLP'}(${linearDims.join('→')})`);
 
   const metadata: AiModelMetadata = {
-    contractVersion: MAUZE_AI_CONTRACT_VERSION,
+    contractVersion: contract.version,
     filename: parsed.filename,
     byteSize: parsed.byteSize,
     architecture: archParts.join(' → '),
@@ -612,19 +621,20 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
 
   return {
     metadata,
+    contract,
     forward(obs: Float32Array, outLogits?: Float32Array): Float32Array {
-      if (obs.length !== OBS_TOTAL_DIM) {
-        throw new ModelContractError(
-          `Forward pass received observation of length ${obs.length}, expected ${OBS_TOTAL_DIM}.`,
+      if (obs.length !== observationDim) {
+        throw contractError(
+          `Forward pass received observation of length ${obs.length}, expected ${observationDim}.`,
         );
       }
 
       let mlpInput: Float32Array = obs;
 
       if (convLayers.length > 0 && cnnMergedInput) {
-        let currSpatial = obs.subarray(OBS_HEADER_DIM, OBS_TOTAL_DIM);
-        let h: number = OBS_WINDOW_SIZE;
-        let w: number = OBS_WINDOW_SIZE;
+        let currSpatial = obs.subarray(OBS_HEADER_DIM, observationDim);
+        let h = windowSize;
+        let w = windowSize;
 
         for (let c = 0; c < convLayers.length; c++) {
           const outBuf = convBuffers[c];

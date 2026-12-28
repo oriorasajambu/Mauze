@@ -12,34 +12,43 @@ import {
 } from '../maze';
 
 /**
- * Standardized Mauze AI Observation & Action Contract (`mauze-ai-v1`).
+ * What a Mauze AI model sees and answers. Every contract has the same layout and differs only in how wide
+ * the window around the mouse is. The input is a flat Float32Array: 12 leading values, then a
+ * [5, window, window] patch for 2D CNN models:
  *
- * Observation Tensor: Flat Float32Array of length 257 (or split into 12-float scalar header
- * + [5, 7, 7] ego-centric spatial patch for 2D CNN models):
- *
- *   [0..4)    Local wall mask at current cell [N, E, S, W] (1.0 = wall present, 0.0 = open)
- *   [4..6)    Normalized relative exit vector [Δx / max(1, W-1), Δy / max(1, H-1)] in [-1, 1]
- *   [6..8)    Unit exit compass bearing [Δx / dist, Δy / dist] in [-1, 1] ([0, 0] at exit)
- *   [8..12)   Previous step reverse-direction mask [cameFromN, cameFromE, cameFromS, cameFromW]
- *   [12..257) 7×7 ego-centric spatial patch [5, 7, 7] (row-major dy ∈ [-3..+3], dx ∈ [-3..+3]):
- *               Plane 0 [12..61):   North wall bit (1.0 if wall or out-of-bounds, 0.0 if open)
- *               Plane 1 [61..110):  East wall bit  (1.0 if wall or out-of-bounds, 0.0 if open)
- *               Plane 2 [110..159): South wall bit (1.0 if wall or out-of-bounds, 0.0 if open)
- *               Plane 3 [159..208): West wall bit  (1.0 if wall or out-of-bounds, 0.0 if open)
- *               Plane 4 [208..257): Visit saturation (min(1.0, visits * 0.25) in-bounds, 1.0 OOB)
+ *   [0..4)   Local wall mask at current cell [N, E, S, W] (1.0 = wall present, 0.0 = open)
+ *   [4..6)   Normalized relative exit vector [Δx / max(1, W-1), Δy / max(1, H-1)] in [-1, 1]
+ *   [6..8)   Unit exit compass bearing [Δx / dist, Δy / dist] in [-1, 1] ([0, 0] at exit)
+ *   [8..12)  Previous step reverse-direction mask [cameFromN, cameFromE, cameFromS, cameFromW]
+ *   [12..)   Ego-centric patch, one plane of window × window cells after the other, row by row:
+ *              Planes 0..3: North, east, south and west wall bit (1.0 if wall or out-of-bounds, 0.0 if open)
+ *              Plane 4:     Visit saturation (min(1.0, visits * 0.25) in-bounds, 1.0 OOB)
  *
  * Action Tensor: Float32Array of length 4 mapped to [N, E, S, W] with invalid-wall masking.
  */
 
-export const MAUZE_AI_CONTRACT_VERSION = 'mauze-ai-v1' as const;
-
 export const OBS_HEADER_DIM = 12 as const;
-export const OBS_WINDOW_SIZE = 7 as const;
-export const OBS_WINDOW_RADIUS = 3 as const; // (7 - 1) / 2
 export const OBS_PATCH_CHANNELS = 5 as const;
-export const OBS_PATCH_CELLS = 49 as const; // 7 * 7
-export const OBS_PATCH_DIM = 245 as const; // 5 * 7 * 7
-export const OBS_TOTAL_DIM = 257 as const; // 12 + 245
+
+export interface ModelContract {
+  readonly version: string;
+  /** Cells across the window, an odd number */
+  readonly windowSize: number;
+  /** Cells in one plane of the window */
+  readonly patchCells: number;
+  /** Length of the whole observation */
+  readonly observationDim: number;
+}
+
+function defineContract(version: string, windowSize: number): ModelContract {
+  const patchCells = windowSize * windowSize;
+  return { version, windowSize, patchCells, observationDim: OBS_HEADER_DIM + OBS_PATCH_CHANNELS * patchCells };
+}
+
+/** Frozen. A model file that names no contract follows this one. */
+export const MAUZE_AI_V1 = defineContract('mauze-ai-v1', 7);
+export const MAUZE_AI_V2 = defineContract('mauze-ai-v2', 11);
+export const MODEL_CONTRACTS: readonly ModelContract[] = [MAUZE_AI_V1, MAUZE_AI_V2];
 
 export const ACTION_DIM = 4 as const;
 export const ACTION_DIRECTIONS: readonly [DirectionBit, DirectionBit, DirectionBit, DirectionBit] = [
@@ -59,12 +68,13 @@ export interface ObservationStateInput {
 }
 
 /**
- * Encode the current maze ego-state into a `mauze-ai-v1` Float32Array(257).
+ * Encode the current maze ego-state into the observation of `contract`.
  * Reuses `out` when provided for zero GC pressure during fast rollouts.
  */
 export function encodeMauzeObservation(
   state: ObservationStateInput,
-  out: Float32Array = new Float32Array(OBS_TOTAL_DIM),
+  contract: ModelContract,
+  out: Float32Array = new Float32Array(contract.observationDim),
 ): Float32Array {
   const { maze, currentCell, prevCell, exitCell, visitCounts } = state;
   const { width, height, walls } = maze;
@@ -109,20 +119,22 @@ export function encodeMauzeObservation(
     else if (backDir === W) out[11] = 1;
   }
 
-  // 4. [12..257) 7×7 ego-centric spatial patch [5, 7, 7]
-  const plane0 = OBS_HEADER_DIM; // 12: N wall
-  const plane1 = plane0 + OBS_PATCH_CELLS; // 61: E wall
-  const plane2 = plane1 + OBS_PATCH_CELLS; // 110: S wall
-  const plane3 = plane2 + OBS_PATCH_CELLS; // 159: W wall
-  const plane4 = plane3 + OBS_PATCH_CELLS; // 208: Visit saturation
+  // 4. [12..) Ego-centric spatial patch [5, window, window]
+  const { patchCells, windowSize } = contract;
+  const radius = (windowSize - 1) / 2;
+  const plane0 = OBS_HEADER_DIM; // N wall
+  const plane1 = plane0 + patchCells; // E wall
+  const plane2 = plane1 + patchCells; // S wall
+  const plane3 = plane2 + patchCells; // W wall
+  const plane4 = plane3 + patchCells; // Visit saturation
 
   let patchIdx = 0;
-  for (let py = -OBS_WINDOW_RADIUS; py <= OBS_WINDOW_RADIUS; py++) {
+  for (let py = -radius; py <= radius; py++) {
     const gy = my + py;
     const yValid = gy >= 0 && gy < height;
     const rowBase = yValid ? gy * width : 0;
 
-    for (let px = -OBS_WINDOW_RADIUS; px <= OBS_WINDOW_RADIUS; px++) {
+    for (let px = -radius; px <= radius; px++) {
       const gx = mx + px;
       if (yValid && gx >= 0 && gx < width) {
         const cellIdx = rowBase + gx;

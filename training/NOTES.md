@@ -70,6 +70,7 @@ New models play the `compare-` mazes once, at the end of step 4. Everything befo
   becomes step 3.
 - The PPO checks need more validation mazes than `train.py` uses: 100 Massive ones cannot show a 0.2-point drop.
 - 15×15 with Axion's layer sizes is about 2.6 MB, so it needs half precision.
+- `mauze-ai-v2` has an 11×11 window. See "Which window" below.
 
 ### What Axion taught us
 

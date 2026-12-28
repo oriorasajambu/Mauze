@@ -3,7 +3,7 @@
  * that the Python copy used for training sees exactly the same thing. `npm run fixtures`
  * writes them, and `tests/parity.test.ts` fails if they fall behind the engine.
  */
-import { encodeMauzeObservation } from '../src/core/ai/contract';
+import { MODEL_CONTRACTS, encodeMauzeObservation } from '../src/core/ai/contract';
 import { MAZE_SIZE_PRESETS, getAccessibleNeighbors } from '../src/core/maze';
 import { uint8ArrayToBase64 } from '../src/ui/exportRun';
 import { buildSeededMaze } from './seededMaze';
@@ -23,13 +23,16 @@ export function buildParityFixture() {
     const visitCounts = new Uint16Array(width * height);
     const walk = [start];
     visitCounts[start] = 1;
-    const observations: Array<{ step: number; values: number[] }> = [];
+    const observations: Array<{ contract: string; step: number; values: number[] }> = [];
     for (let step = 0; step < WALK_STEPS; step++) {
       const currentCell = walk[step];
       if (step % RECORD_EVERY === 0) {
         const prevCell = step === 0 ? -1 : walk[step - 1];
-        const values = encodeMauzeObservation({ maze, currentCell, prevCell, exitCell: exit, visitCounts });
-        observations.push({ step, values: Array.from(values) });
+        const state = { maze, currentCell, prevCell, exitCell: exit, visitCounts };
+        for (const contract of MODEL_CONTRACTS) {
+          const values = Array.from(encodeMauzeObservation(state, contract));
+          observations.push({ contract: contract.version, step, values });
+        }
       }
       const next = rng.pick(getAccessibleNeighbors(maze, currentCell));
       visitCounts[next]++;

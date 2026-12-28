@@ -34,7 +34,7 @@ from safetensors.torch import save_file
 from torch import nn
 from torch.nn import functional as F
 
-from mauze_env import LAYERS, SIZES, WINDOW, make_maze
+from mauze_env import CONTRACTS, LAYERS, SIZES, WINDOW, make_maze
 from network import SymmetricPolicy
 from rollout import SOLVED, collect, play
 
@@ -152,10 +152,9 @@ def save_model(network, path: Path, half: bool) -> None:
             state[f"layers.{2 * i}.bias"] = bias.contiguous()
     if half:
         state = {name: tensor.half() for name, tensor in state.items()}
-    window = network.window
     codename = CODENAME if path == DEFAULT_OUT else "trial"
     metadata = {
-        "contract": "mauze-ai-v1" if window == WINDOW else f"trial-{window}x{window}",
+        "contract": CONTRACTS.get(network.window, f"trial-{network.window}x{network.window}"),
         "activation": "relu",
         "codename": codename,
         "description": f"Mauze AI ({codename}), a policy MLP ({' -> '.join(map(str, network.sizes))})",

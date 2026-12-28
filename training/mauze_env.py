@@ -5,7 +5,7 @@ maze, start and exit, and the same state gives the same numbers. `test_parity.py
 against fixtures that the TypeScript engine wrote, because a model trained on a slightly different
 observation would fail quietly in the browser.
 
-The window can be any odd size. 7x7 gives the 257 values of `mauze-ai-v1`.
+The window can be any odd size, but the app plays only those in `CONTRACTS`.
 """
 
 from __future__ import annotations
@@ -21,7 +21,8 @@ DY = np.array([-1, 0, 1, 0], dtype=np.int64)
 
 SIZES = {"small": 15, "medium": 31, "big": 61, "massive": 121}
 
-WINDOW = 7  # the default, and the one `mauze-ai-v1` uses
+WINDOW = 7  # the default
+CONTRACTS = {7: "mauze-ai-v1", 11: "mauze-ai-v2"}  # by window size, as in src/core/ai/contract.ts
 HEADER_DIM = 12
 LAYERS = 5  # north, east, south and west walls, then visit counts
 ACTION_DIM = 4

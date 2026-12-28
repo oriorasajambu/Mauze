@@ -50,9 +50,15 @@ The current model is **Axion**. [How it scores](training/RESULTS.md) against A\*
 ## Bring your own AI
 
 A model sees what is near the mouse and scores the four directions. The app blocks moves into walls and
-sends the mouse the best-scoring way that is left. This contract is called `mauze-ai-v1`.
+sends the mouse the best-scoring way that is left. There are two contracts. They differ only in how far the
+mouse sees:
 
-**Input:** 257 `float32` values.
+| Contract | Window | Input values |
+| --- | --- | --- |
+| `mauze-ai-v1` | 7×7 | 257 |
+| `mauze-ai-v2` | 11×11 | 617 |
+
+**Input:** one list of `float32` values.
 
 | Index | Meaning |
 | --- | --- |
@@ -60,21 +66,22 @@ sends the mouse the best-scoring way that is left. This contract is called `mauz
 | `4..5` | Offset to the exit: `Δx / (width - 1)`, `Δy / (height - 1)` |
 | `6..7` | Direction of the exit as a unit vector |
 | `8..11` | The side the mouse just came from, N, E, S, W |
-| `12..256` | The 7×7 cells around the mouse as `[5, 7, 7]`: walls N, E, S, W, then `min(1, visits × 0.25)`. Cells outside the maze are all 1 |
+| `12..` | The cells around the mouse as `[5, 7, 7]` or `[5, 11, 11]`: walls N, E, S, W, then `min(1, visits × 0.25)`. Cells outside the maze are all 1 |
 
 **Output:** 4 scores, in the order N, E, S, W.
 
 **File:**
 
-- Linear layers, with optional Conv2d layers before them that read the 7×7 window. After those, the first
+- Linear layers, with optional Conv2d layers before them that read the window. After those, the first
   Linear layer takes the flattened result, with or without the first 12 inputs in front.
 - Weights named `<layer>.weight` and `<layer>.bias`, as in PyTorch.
 - `F32`, `F16`, `BF16` or `I8` weights.
-- Optional metadata: `contract` (`mauze-ai-v1`) and `activation` (`relu`, `gelu`, `tanh`, `silu` or
-  `leaky_relu`; `relu` if left out).
+- Optional metadata: `contract` (`mauze-ai-v1` if left out) and `activation` (`relu`, `gelu`, `tanh`, `silu`
+  or `leaky_relu`; `relu` if left out).
 
-A file that does not fit gets an error that says which tensor is wrong. A run stops if the mouse keeps
-circling without finding anything new, or after four steps per cell (at least 300, at most 25,000).
+A file that does not fit gets an error that says which tensor is wrong and for which contract. A run stops if
+the mouse keeps circling without finding anything new, or after four steps per cell (at least 300, at most
+25,000).
 
 The **AI Contract** button in the app has a PyTorch export example and a demo model to download.
 
