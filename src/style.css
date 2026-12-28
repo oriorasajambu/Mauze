@@ -12,6 +12,11 @@
       "Helvetica Neue", Arial, sans-serif;
   }
 
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
   /* Subtle dark-slate custom scrollbars for sidebar panels */
   ::-webkit-scrollbar {
     width: 6px;

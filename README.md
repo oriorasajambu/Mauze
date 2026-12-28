@@ -1,7 +1,7 @@
 # Mauze
 
-Mauze builds mazes in your browser and races mice through them. Pick a classic pathfinding algorithm or
-bring your own neural network, release one or two mice on the same maze, and compare how they did.
+Mauze builds mazes in your browser and races mice through them. Pick a classic pathfinding algorithm,
+the built-in **Mauze AI** or your own neural network, release one or two mice on the same maze, and compare how they did.
 
 **Play it:** https://oriorasajambu.me/Mauze/
 
@@ -11,8 +11,8 @@ Everything runs on the page. There is no server, and nothing you upload leaves y
 
 - **Build a maze** in four sizes: Small (15×15), Medium (31×31, the default), Big (61×61) and Massive
   (121×121). Type a seed to get the same maze again, and turn on Animate Carve to watch it being dug.
-- **Race two mice, or send one alone.** The built-in solvers are A\* (Manhattan distance) and
-  breadth-first search (BFS).
+- **Race two mice, or send one alone.** The built-in solvers are A\* (Manhattan distance),
+  breadth-first search (BFS) and [Mauze AI](#mauze-ai).
 - **Compare them live:** steps taken, cells explored, backtracks, optimal ratio and solve time.
 - **Control playback:** play, pause, step forward, restart, skip to the end, and speeds from 1x to Instant.
 - **Bring your own AI:** drop in a `.safetensors` model and it joins the solver list. See
@@ -38,6 +38,14 @@ The start is a random cell. The exit is a dead end among the 10% of cells farthe
 *Optimal ratio* is the shortest route divided by the steps taken, so 100% means no wasted steps. A\* and
 BFS search by jumping between branches, and their step count covers the whole search and not only the final
 route. An AI mouse walks every step, including the way back out of a dead end.
+
+## Mauze AI
+
+Mauze AI is the game's own neural mouse. It sees only the 7×7 cells around it, the direction of the exit and
+where it has already been, and it walks every step itself. The model downloads the first time you pick it.
+
+The current model is **Axion**. [How it scores](training/RESULTS.md) against A\* and BFS, and
+[how it is trained](training/README.md).
 
 ## Bring your own AI
 
@@ -80,6 +88,8 @@ npm run dev       # local server with hot reload
 npm test          # test suite
 npm run build     # type check, then build into dist/
 npm run preview   # serve the build
+npm run benchmark # score the built-in model and rewrite training/RESULTS.md
+npm run fixtures  # re-record the data that checks the Python training code
 ```
 
 The code is plain TypeScript with Vite, Tailwind CSS and Canvas 2D, and no UI framework.

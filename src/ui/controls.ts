@@ -105,12 +105,15 @@ export class Controls {
   private readonly aiModelShapesPre: HTMLElement;
   private readonly contractModal: HTMLElement;
 
+  private readonly solverLoadingRow: HTMLElement;
+  private readonly solverLoadingLabel: HTMLElement;
   private readonly releaseBtn: HTMLButtonElement;
   private readonly playPauseBtn: HTMLButtonElement;
   private readonly playPauseLabel: HTMLElement;
   private readonly stepBtn: HTMLButtonElement;
   private readonly restartBtn: HTMLButtonElement;
   private readonly skipEndBtn: HTMLButtonElement;
+  private readonly exportBtn: HTMLButtonElement;
   private readonly speedSlider: HTMLInputElement;
   private readonly speedBadge: HTMLElement;
 
@@ -167,7 +170,7 @@ export class Controls {
             </div>
             <h1 class="text-base font-bold tracking-wider text-slate-100">MAUZE</h1>
             <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30">
-              v2 BYO-AI
+              v3 Mauze AI
             </span>
           </div>
           <span id="mz-summary-badge" class="hidden sm:inline-flex items-center text-xs text-slate-400 bg-slate-800/70 border border-slate-700/70 px-2.5 py-0.5 rounded-md font-mono">
@@ -327,8 +330,13 @@ export class Controls {
               </div>
             </div>
 
+            <div id="mz-solver-loading" role="status" class="hidden items-center gap-2 text-[11px] text-violet-200">
+              <span class="w-3 h-3 rounded-full border-2 border-violet-400/40 border-t-violet-300 animate-spin"></span>
+              <span id="mz-solver-loading-label"></span>
+            </div>
+
             <button id="mz-release-btn" type="button"
-              class="w-full py-2 px-3 rounded-lg text-xs font-semibold tracking-wide bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-[0_0_18px_rgba(56,189,248,0.25)] transition flex items-center justify-center gap-2 cursor-pointer">
+              class="disabled:cursor-wait w-full py-2 px-3 rounded-lg text-xs font-semibold tracking-wide bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-[0_0_18px_rgba(56,189,248,0.25)] transition flex items-center justify-center gap-2 cursor-pointer">
               <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M8 5v14l11-7z"/>
               </svg>
@@ -594,12 +602,15 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "mau
     this.aiModelShapesPre = root.querySelector('#mz-ai-model-shapes') as HTMLElement;
     this.contractModal = root.querySelector('#mz-contract-modal') as HTMLElement;
 
+    this.solverLoadingRow = root.querySelector('#mz-solver-loading') as HTMLElement;
+    this.solverLoadingLabel = root.querySelector('#mz-solver-loading-label') as HTMLElement;
     this.releaseBtn = root.querySelector('#mz-release-btn') as HTMLButtonElement;
     this.playPauseBtn = root.querySelector('#mz-play-pause') as HTMLButtonElement;
     this.playPauseLabel = root.querySelector('#mz-play-pause-label') as HTMLElement;
     this.stepBtn = root.querySelector('#mz-step-forward') as HTMLButtonElement;
     this.restartBtn = root.querySelector('#mz-restart') as HTMLButtonElement;
     this.skipEndBtn = root.querySelector('#mz-skip-end') as HTMLButtonElement;
+    this.exportBtn = root.querySelector('#mz-export-json') as HTMLButtonElement;
     this.speedSlider = root.querySelector('#mz-speed-slider') as HTMLInputElement;
     this.speedBadge = root.querySelector('#mz-speed-badge') as HTMLElement;
 
@@ -778,7 +789,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "mau
     (root.querySelector('#mz-copy-link') as HTMLButtonElement).addEventListener('click', () => {
       callbacks.onCopyShareUrl();
     });
-    (root.querySelector('#mz-export-json') as HTMLButtonElement).addEventListener('click', () => {
+    this.exportBtn.addEventListener('click', () => {
       callbacks.onExportJson();
     });
 
@@ -901,6 +912,25 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "mau
       ([name, info]) => `${name}: ${info.dtype} [${info.shape.join(', ')}]`,
     );
     this.aiModelShapesPre.textContent = shapeLines.join('\n');
+  }
+
+  /** Show which model is downloading and hold back the actions that need it; null when done. */
+  setSolverLoading(solverName: string | null): void {
+    const loading = solverName !== null;
+    this.solverLoadingRow.classList.toggle('hidden', !loading);
+    this.solverLoadingRow.classList.toggle('flex', loading);
+    this.solverLoadingLabel.textContent = loading ? `Loading ${solverName}…` : '';
+    const held = [
+      this.releaseBtn,
+      this.playPauseBtn,
+      this.stepBtn,
+      this.restartBtn,
+      this.skipEndBtn,
+      this.exportBtn,
+    ];
+    for (const button of held) {
+      button.disabled = loading;
+    }
   }
 
   populateGenerators(generators: MazeGeneratorPlugin[], selectedId: string): void {
@@ -1200,6 +1230,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "mau
   private shortLabel(name: string): string {
     if (name.startsWith('A*')) return 'A* (h×1.001)';
     if (name.includes('BFS')) return 'BFS';
+    if (name.startsWith('Mauze AI')) return 'Mauze AI';
     return name.length > 15 ? `${name.slice(0, 14)}…` : name;
   }
 }

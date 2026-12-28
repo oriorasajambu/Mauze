@@ -1,0 +1,183 @@
+"""Train the built-in Mauze AI and write it as a `mauze-ai-v1` .safetensors file.
+
+    python training/train.py                  # the full recipe, writes public/models/
+    python training/train.py --rounds 60 --out /tmp/try.safetensors
+
+Each round builds fresh mazes, lets the current network walk them, and labels every state it reached
+with the true cost of each move (see `rollout.py`). The loss has two parts:
+
+* Rules: put all probability on legal moves, so the mouse never leaves a branch early and never walks
+  back into a finished one. One such slip can trap it in a loop.
+* Route: rank each legal move below the cheapest one, by as much as it costs in detours (as a share of
+  the shortest route). This logistic ranking keeps a useful slope even when the network is confidently
+  wrong. Minimising the expected detour directly does not, and never learned to skip dead ends.
+
+The states come from the network's own walks, so it trains on the situations it really gets into.
+"""
+
+from __future__ import annotations
+
+import argparse
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+from safetensors.torch import save_file
+from torch import nn
+from torch.nn import functional as F
+
+from mauze_env import SIZES, make_maze
+from network import SymmetricPolicy
+from rollout import SOLVED, collect, play
+
+CODENAME = "Axion"  # the next model takes the next name in training/README.md
+DEFAULT_OUT = Path(__file__).parent.parent / "public" / "models" / f"mauze-ai-{CODENAME.lower()}.safetensors"
+
+FEATURES = (64, 16)  # shared features per hidden layer; each becomes 8 units, one per orientation
+MAZES_PER_ROUND = {"small": 600, "medium": 200, "big": 60, "massive": 16}
+STATES_PER_MAZE = {"small": 100, "medium": 300, "big": 1000, "massive": 4000}
+VALIDATION_MAZES = {"small": 1000, "medium": 600, "big": 300, "massive": 100}
+ROUNDS_KEPT = 8
+SLIPS_KEPT = 50_000  # past illegal choices stay in the mix far longer than ordinary states
+BATCH = 2048
+LEARNING_RATE = 2e-3
+ROUTE_WEIGHT = 3.0
+RULES_WEIGHT = (1.0, 20.0)  # first to last round: learn good routes, then stamp out the last slips
+EXPLORE = 0.03
+KEEP_PLAIN = 0.05
+AVERAGE_DECAY = 0.9995
+
+
+def to_arrays(network: SymmetricPolicy):
+    """Weights as (input, output) arrays plus biases, the layout `rollout.forward` reads."""
+    arrays = []
+    with torch.no_grad():
+        for weight, bias in network.dense():
+            arrays += [np.ascontiguousarray(weight.numpy().T).copy(), bias.numpy().copy()]
+    return tuple(arrays)
+
+
+def build_mazes(prefix: str, size: str, count: int):
+    mazes = [make_maze(f"{prefix}-{size}-{i}", SIZES[size]) for i in range(count)]
+    return (
+        np.stack([m.walls for m in mazes]),
+        np.array([m.start for m in mazes]),
+        np.array([m.exit for m in mazes]),
+        np.array([m.shortest for m in mazes]),
+    )
+
+
+def gather(network: SymmetricPolicy, round_index: int, seed: int):
+    arrays = to_arrays(network)
+    parts = []
+    moves = 0
+    for size, count in MAZES_PER_ROUND.items():
+        walls, starts, exits, _ = build_mazes(f"train-{seed}-{round_index}", size, count)
+        obs, legal, costs, slips, counts, moved = collect(
+            walls, SIZES[size], starts, exits, arrays, EXPLORE, KEEP_PLAIN, STATES_PER_MAZE[size],
+            seed * 1_000_003 + round_index * 10_007 + SIZES[size],
+        )
+        used = np.arange(obs.shape[1])[None] < counts[:, None]
+        legal_moves = (legal[used][:, None] >> np.arange(4)) & 1 == 1
+        parts.append((obs[used], legal_moves, costs[used], slips[used]))
+        moves += moved.sum()
+    *states, slipped = (torch.from_numpy(np.concatenate(column)) for column in zip(*parts))
+    return tuple(states), tuple(column[slipped] for column in states), int(slipped.sum()) / moves
+
+
+def loss_parts(network, obs, legal, costs):
+    walled = obs[:, :4] == 1
+    logits = network(obs).masked_fill(walled, -1e9)
+    log_probs = torch.log_softmax(logits, dim=1)
+    rules = -torch.logsumexp(log_probs.masked_fill(~legal, -1e9), dim=1).mean()
+    cheapest = logits.masked_fill(~legal | (costs > 0), -1e9).amax(dim=1, keepdim=True)
+    route = (F.softplus(logits - cheapest) * costs * legal).sum(dim=1).mean()
+    return rules, route
+
+
+def validate(network, validation):
+    """Solve rate and mean optimal ratio per size, playing unaided under the browser's guards."""
+    arrays = to_arrays(network)
+    scores = {}
+    for size, (walls, starts, exits, shortest) in validation.items():
+        steps, result = play(walls, SIZES[size], starts, exits, arrays)
+        solved = result == SOLVED
+        ratio = np.where(solved, shortest / np.maximum(steps, 1), 0.0)
+        scores[size] = (solved.mean(), ratio.mean())
+    return scores
+
+
+def save_model(network, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    state = {}
+    with torch.no_grad():
+        for i, (weight, bias) in enumerate(network.dense()):
+            state[f"layers.{2 * i}.weight"] = weight.contiguous()
+            state[f"layers.{2 * i}.bias"] = bias.contiguous()
+    metadata = {
+        "contract": "mauze-ai-v1",
+        "activation": "relu",
+        "codename": CODENAME,
+        "description": f"Mauze AI ({CODENAME}), the built-in policy MLP ({' -> '.join(map(str, network.sizes))})",
+    }
+    save_file(state, path, metadata=metadata)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--rounds", type=int, default=500)
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--check-every", type=int, default=20)
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    args = parser.parse_args()
+
+    torch.manual_seed(args.seed)
+    network = SymmetricPolicy(FEATURES)
+    averaged = torch.optim.swa_utils.AveragedModel(
+        network, multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(AVERAGE_DECAY)
+    )
+    optimizer = torch.optim.AdamW(network.parameters(), LEARNING_RATE, weight_decay=1e-5)
+    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, args.rounds, eta_min=1e-5)
+    validation = {size: build_mazes("validation", size, n) for size, n in VALIDATION_MAZES.items()}
+
+    recent, lessons = [], None
+    best = None
+    began = time.time()
+    for round_index in range(1, args.rounds + 1):
+        states, slips, mistake_rate = gather(network, round_index, args.seed)
+        recent = [*recent[-(ROUNDS_KEPT - 1) :], states]
+        lessons = tuple(torch.cat(columns)[-SLIPS_KEPT:] for columns in zip(lessons, slips)) if lessons else slips
+        obs, legal, costs = (torch.cat(column) for column in zip(*recent, lessons))
+        progress = (round_index - 1) / max(1, args.rounds - 1)
+        rules_weight = RULES_WEIGHT[0] + progress * (RULES_WEIGHT[1] - RULES_WEIGHT[0])
+        totals = np.zeros(2)
+        batches = torch.randperm(len(obs)).split(BATCH)
+        for batch in batches:
+            rules, route = loss_parts(network, obs[batch], legal[batch], costs[batch])
+            optimizer.zero_grad()
+            (rules_weight * rules + ROUTE_WEIGHT * route).backward()
+            nn.utils.clip_grad_norm_(network.parameters(), 1.0)
+            optimizer.step()
+            averaged.update_parameters(network)
+            totals += [rules.item(), route.item()]
+        schedule.step()
+
+        if round_index % args.check_every == 0 or round_index == args.rounds:
+            scores = validate(averaged.module, validation)
+            rules, route = totals / len(batches)
+            summary = "  ".join(f"{s} {100 * a:.1f}%/{r:.3f}" for s, (a, r) in scores.items())
+            print(
+                f"round {round_index}  {time.time() - began:.0f}s  rules {rules:.5f}  route {route:.4f}  "
+                f"mistakes {mistake_rate:.1e}  solved/ratio: {summary}",
+                flush=True,
+            )
+            # An unsolved maze scores 0, so the ratio already rewards reliability. Sizes count equally.
+            score = np.mean([ratio for _, ratio in scores.values()])
+            if best is None or score >= best:
+                best = score
+                save_model(averaged.module, args.out)
+
+
+if __name__ == "__main__":
+    main()
