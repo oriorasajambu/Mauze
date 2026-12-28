@@ -1,6 +1,6 @@
 # Mauze (v2 — Bring Your Own `.safetensors` AI)
 
-**Mauze** is a browser-based deterministic maze generator, pathfinding comparison sandbox, and client-side `.safetensors` AI benchmarking arena built with **TypeScript**, **Vite**, **Tailwind CSS**, and **HTML5 Canvas 2D**, configured for static deployment to GitHub Pages (`base: '/mauze/'`).
+**Mauze** is a browser-based deterministic maze generator, pathfinding comparison sandbox, and client-side `.safetensors` AI benchmarking arena built with **TypeScript**, **Vite**, **Tailwind CSS**, and **HTML5 Canvas 2D**, configured for static deployment to GitHub Pages (relative `base: './'`, so it loads under any path).
 
 ## Features (v1 + v2)
 
