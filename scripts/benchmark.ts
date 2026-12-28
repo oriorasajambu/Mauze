@@ -112,8 +112,7 @@ if (options.mazes === undefined && options.model === undefined) {
 Written by \`npm run benchmark\`. No maze here was used in training.
 
 **Reading the numbers:** the mice do not play the same game. A* and BFS read the whole maze and jump
-between branches for free (A* counts one extra step per jump), and their final route is always the
-shortest one. An AI mouse sees a 7×7 window and walks every step, dead ends and the way back out
+from one branch to another for a single counted step, and their final route is always the shortest one. An AI mouse sees a 7×7 window and walks every step, dead ends and the way back out
 included. So "optimal ratio" compares each mouse's effort with the shortest route, not the route it
 ends up drawing. An unsolved maze counts as a ratio of 0. Solve time depends on the machine.
 `;
