@@ -1,0 +1,63 @@
+# Mauze
+
+Browser maze generator and pathfinding arena. Vanilla TypeScript, Vite, Tailwind CSS 4, Canvas 2D. No
+framework, no backend, no runtime dependencies.
+
+## Commands
+
+```bash
+npm ci
+npm run dev
+npm test                               # vitest run
+npx vitest run tests/core.test.ts      # one file
+npm run build                          # tsc --noEmit, then vite build; the only type check there is
+```
+
+There is no linter. Match the code around you: two spaces, single quotes, semicolons, trailing commas,
+`import type` for types.
+
+## Layout
+
+| Folder | Job | May import |
+| --- | --- | --- |
+| `src/core` | Mazes, random numbers, generators, solvers, AI models. No DOM, so tests run it in Node | only `core` |
+| `src/engine` | `runner.ts` plays recorded events back, `camera.ts` zooms and pans | `core` |
+| `src/render` | Draws canvases: `mazeLayer.ts` caches the walls offscreen, `overlayLayer.ts` draws what moves | `core`, `engine` |
+| `src/ui` | `controls.ts` (the HUD), `urlState.ts` (share links), `exportRun.ts` (JSON runs) | `core`, `engine` |
+| `src/main.ts` | Wires them together and holds the app state | everything |
+
+**A solver runs to the end first, then the runner replays it.** `solve()` returns a list of `SolveEvent`s
+and final metrics, and playback, export and import all use that recording. Never compute a solve step
+during playback.
+
+**Generators and solvers are plugins.** Add one by implementing `MazeGeneratorPlugin` or
+`MazeSolverPlugin` and registering it in that folder's `registry.ts`. The dropdowns, share links and
+exports pick it up from there.
+
+## Rules that must not break
+
+- **Same seed, same maze.** Everything random in `core` comes from the `Rng` passed in, never
+  `Math.random()`. Adding, removing or reordering `rng` calls in a generator, `pickRandomStart` or
+  `pickFarthestDeadEndExit` changes the maze behind every link already shared. So does renaming the
+  `'generator'` and `'placement'` forks in `main.ts`.
+- **Wall bits are N=1, E=2, S=4, W=8**, one byte per cell, row by row. A set bit is a wall. A wall belongs to
+  two cells, so change it only with `carveWall` or `carveBetween`. Exported runs store these bytes as they are.
+- **`mauze-ai-v1` is frozen.** People train models against the 257 inputs and the N, E, S, W output order in
+  `src/core/ai/contract.ts`. Any change to what a value means needs a new contract version, not an edit. The
+  README and the contract window in `controls.ts` describe it too.
+- **Solver and generator ids are public.** Links and exported runs contain them.
+- **Changing the shape of an exported run** means raising `RUN_SCHEMA_VERSION`. Exports never contain model
+  weights.
+- **Keep `base: './'` in `vite.config.ts`.** Pages paths are case-sensitive and the site is served from
+  `/Mauze/`. The base was once `/mauze/`, and the live page was blank. `tests/deploy.test.ts` guards this.
+- **Load files in `public/` through `import.meta.env.BASE_URL`**, never from a path that starts with `/`.
+
+## Testing and shipping
+
+- Tests are in `tests/`, run in Node and cover `core`, the runner, share links, exports and the build. There is
+  no browser test, so check canvas or HUD changes in `npm run dev`, on Massive too, since it has 14,641 cells.
+- Run `npm test` and `npm run build` before you push. No workflow runs on pull requests, and the deploy runs
+  the build but not the tests.
+- Work on a branch and open one pull request per change. The repo owner decides when it merges.
+- Merging to `master` deploys to https://oriorasajambu.me/Mauze/ through `.github/workflows/deploy.yml`, so a
+  merge is a release.

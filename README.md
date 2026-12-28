@@ -1,38 +1,88 @@
-# Mauze (v2 — Bring Your Own `.safetensors` AI)
+# Mauze
 
-**Mauze** is a browser-based deterministic maze generator, pathfinding comparison sandbox, and client-side `.safetensors` AI benchmarking arena built with **TypeScript**, **Vite**, **Tailwind CSS**, and **HTML5 Canvas 2D**, configured for static deployment to GitHub Pages (relative `base: './'`, so it loads under any path).
+Mauze builds mazes in your browser and races mice through them. Pick a classic pathfinding algorithm or
+bring your own neural network, release one or two mice on the same maze, and compare how they did.
 
-## Features (v1 + v2)
+**Play it:** https://oriorasajambu.me/Mauze/
 
-- **Seeded Determinism (`mulberry32`)**: Every maze layout, Start cell, Exit cell, and solver run is reproducible from a compact shareable seed.
-- **Flat Bitmask Wall Grid**: Memory-compact `Uint8Array` grid (`N=1, E=2, S=4, W=8`) supporting **Small** (`15×15`), **Medium** (`31×31`), **Big** (`61×61`), and **Massive** (`121×121`) presets.
-- **BFS Farthest-Dead-End Exit Picker**: Guarantees the Exit is placed at a dead-end within the top 10% farthest reachable cells from Start.
-- **Bring Your Own AI (`.safetensors` Upload — v2)**:
-  - Drag-and-drop or browse for any `.safetensors` file (100% client-side, zero backend upload).
-  - Pure TypeScript binary `.safetensors` parser supporting `F32`, `F16`, `BF16`, and `I8` weights.
-  - Strict validation against the **`mauze-ai-v1`** Observation/Action Contract (`MLP` or `Conv2d + MLP`, including Actor-Critic checkpoints with optional `value_head`).
-  - Built-in safety guardrails: **Step Limit Cap** and **Directed-Edge Stagnation Loop Detection**.
-  - Head-to-head benchmarking against **A\*** (`h × 1.001`) or **BFS** on the exact same maze seed with live `[N, E, S, W]` logit inspection.
-- **Export & Replay Debug Runs**:
-  - Shareable URL hash sync (`#seed=...&size=...&gen=...&solverA=...&solverB=...`).
-  - `.json` debug run export/import bundling maze walls (base64), solver configs, AI `modelMeta` (`filename`, `tensorShapes`, `parameterCount`, `terminationReason` — without raw weights), per-step `logits`, and final metrics.
+Everything runs on the page. There is no server, and nothing you upload leaves your browser.
 
-## `mauze-ai-v1` Observation & Action Contract
+## What you can do
 
-- **Observation Tensor (`float32[257]`)**:
-  - `[0..4)`: Local wall mask `[N, E, S, W]` at current cell (`1.0` = wall, `0.0` = open)
-  - `[4..6)`: Normalized relative exit vector `[Δx / max(1, W-1), Δy / max(1, H-1)]`
-  - `[6..8)`: Unit exit compass bearing `[Δx / dist, Δy / dist]`
-  - `[8..12)`: Reverse doorway mask `[cameFromN, cameFromE, cameFromS, cameFromW]`
-  - `[12..257)`: `7×7` ego-centric spatial patch `[5, 7, 7]` (Planes `0..3` = `N, E, S, W` walls; Plane `4` = `min(1.0, visits × 0.25)`)
-- **Action Tensor (`float32[4]`)**:
-  - 4 raw logits mapped to `[N, E, S, W]` with automatic `-Infinity` invalid-wall masking.
+- **Build a maze** in four sizes: Small (15×15), Medium (31×31, the default), Big (61×61) and Massive
+  (121×121). Type a seed to get the same maze again, and turn on Animate Carve to watch it being dug.
+- **Race two mice, or send one alone.** The built-in solvers are A\* (Manhattan distance) and
+  breadth-first search (BFS).
+- **Compare them live:** steps taken, cells explored, backtracks, optimal ratio and solve time.
+- **Control playback:** play, pause, step forward, restart, skip to the end, and speeds from 1x to Instant.
+- **Bring your own AI:** drop in a `.safetensors` model and it joins the solver list. See
+  [below](#bring-your-own-ai).
+- **Share a run:** the address always holds the seed, size, generator and solvers, so Share Link sends
+  someone the same race. An uploaded model stays on your device, so that link opens with a built-in
+  solver in its place.
+- **Export and import a run** as JSON, with the maze, every step and the final scores, to replay it later.
+
+| Key or gesture | Action |
+| --- | --- |
+| Space | Play or pause |
+| → or `.` | Step forward |
+| R | Restart |
+| F | Fit the maze to the screen |
+| Scroll or pinch | Zoom |
+| Drag | Pan |
+
+### Reading the scores
+
+The start is a random cell. The exit is a dead end among the 10% of cells farthest from it.
+
+*Optimal ratio* is the shortest route divided by the steps taken, so 100% means no wasted steps. A\* and
+BFS search by jumping between branches, and their step count covers the whole search and not only the final
+route. An AI mouse walks every step, including the way back out of a dead end.
+
+## Bring your own AI
+
+A model sees what is near the mouse and scores the four directions. The app blocks moves into walls and
+sends the mouse the best-scoring way that is left. This contract is called `mauze-ai-v1`.
+
+**Input:** 257 `float32` values.
+
+| Index | Meaning |
+| --- | --- |
+| `0..3` | Walls of the current cell, in the order N, E, S, W (1 = wall) |
+| `4..5` | Offset to the exit: `Δx / (width - 1)`, `Δy / (height - 1)` |
+| `6..7` | Direction of the exit as a unit vector |
+| `8..11` | The side the mouse just came from, N, E, S, W |
+| `12..256` | The 7×7 cells around the mouse as `[5, 7, 7]`: walls N, E, S, W, then `min(1, visits × 0.25)`. Cells outside the maze are all 1 |
+
+**Output:** 4 scores, in the order N, E, S, W.
+
+**File:**
+
+- Linear layers, with optional Conv2d layers before them that read the 7×7 window. After those, the first
+  Linear layer takes the flattened result, with or without the first 12 inputs in front.
+- Weights named `<layer>.weight` and `<layer>.bias`, as in PyTorch.
+- `F32`, `F16`, `BF16` or `I8` weights.
+- Optional metadata: `contract` (`mauze-ai-v1`) and `activation` (`relu`, `gelu`, `tanh`, `silu` or
+  `leaky_relu`; `relu` if left out).
+
+A file that does not fit gets an error that says which tensor is wrong. A run stops if the mouse keeps
+circling without finding anything new, or after four steps per cell (at least 300, at most 25,000).
+
+The **AI Contract** button in the app has a PyTorch export example and a demo model to download.
 
 ## Development
 
+You need Node.js 22, the version the deploy uses.
+
 ```bash
-npm install
-npm run dev      # Start local Vite dev server
-npm test         # Run headless Vitest suite (v1 core + v2 .safetensors AI)
-npm run build    # Type-check and build production static bundle into ./dist
+npm ci
+npm run dev       # local server with hot reload
+npm test          # test suite
+npm run build     # type check, then build into dist/
+npm run preview   # serve the build
 ```
+
+The code is plain TypeScript with Vite, Tailwind CSS and Canvas 2D, and no UI framework.
+[CLAUDE.md](CLAUDE.md) explains how it is laid out and what must not break.
+
+Every push to `master` builds the site and puts it live on GitHub Pages.
