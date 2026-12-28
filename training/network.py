@@ -3,8 +3,8 @@
 Turning or mirroring a maze should turn or mirror the mouse's choices and change nothing else. Rather
 than hope the network learns that eight times over, its weights are tied: every hidden feature exists
 in all eight orientations of a square, made from one shared set of weights. `dense()` writes the tied
-weights out as ordinary matrices, so the exported file is a plain `mauze-ai-v1` MLP that needs nothing
-special in the browser.
+weights out as ordinary matrices, so the exported file is a plain MLP that needs nothing special in the
+browser.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from mauze_env import ACTION_DIM, DX, DY, HEADER_DIM, OBS_DIM, PATCH_CELLS, RADIUS, WINDOW
+from mauze_env import ACTION_DIM, DX, DY, HEADER_DIM, WINDOW, obs_dim
 
 # The eight symmetries of a square, as matrices acting on (dx, dy).
 _TURN = np.array([[0, -1], [1, 0]])
@@ -33,10 +33,11 @@ def turn_direction(symmetry: np.ndarray, d: int) -> int:
     return _STEPS.index(tuple(int(v) for v in symmetry @ _STEPS[d]))
 
 
-def observation_map(symmetry: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def observation_map(symmetry: np.ndarray, window: int = WINDOW) -> tuple[np.ndarray, np.ndarray]:
     """Index and sign arrays with `turned_obs = sign * obs[index]`."""
-    index = np.arange(OBS_DIM)
-    sign = np.ones(OBS_DIM, dtype=np.float32)
+    radius, cells = window // 2, window * window
+    index = np.arange(obs_dim(window))
+    sign = np.ones(obs_dim(window), dtype=np.float32)
     for d in range(4):
         index[turn_direction(symmetry, d)] = d
         index[8 + turn_direction(symmetry, d)] = 8 + d
@@ -45,29 +46,30 @@ def observation_map(symmetry: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
             column = int(np.flatnonzero(symmetry[row])[0])
             index[base + row] = base + column
             sign[base + row] = symmetry[row, column]
-    for oy in range(-RADIUS, RADIUS + 1):
-        for ox in range(-RADIUS, RADIUS + 1):
+    for oy in range(-radius, radius + 1):
+        for ox in range(-radius, radius + 1):
             tx, ty = symmetry @ (ox, oy)
-            old = HEADER_DIM + (oy + RADIUS) * WINDOW + ox + RADIUS
-            new = HEADER_DIM + (ty + RADIUS) * WINDOW + tx + RADIUS
+            old = HEADER_DIM + (oy + radius) * window + ox + radius
+            new = HEADER_DIM + (ty + radius) * window + tx + radius
             for d in range(4):
-                index[new + turn_direction(symmetry, d) * PATCH_CELLS] = old + d * PATCH_CELLS
-            index[new + 4 * PATCH_CELLS] = old + 4 * PATCH_CELLS
+                index[new + turn_direction(symmetry, d) * cells] = old + d * cells
+            index[new + 4 * cells] = old + 4 * cells
     return index, sign
 
 
 class SymmetricPolicy(nn.Module):
-    """ReLU MLP 257 -> 8 * features[0] -> 8 * features[1] -> 4 with tied weights."""
+    """ReLU MLP inputs -> 8 * features[0] -> 8 * features[1] -> 4 with tied weights."""
 
-    def __init__(self, features: tuple[int, int]):
+    def __init__(self, features: tuple[int, int], window: int = WINDOW):
         super().__init__()
         first, second = features
-        self.sizes = (OBS_DIM, ORDER * first, ORDER * second, ACTION_DIM)
-        self.input = nn.Linear(OBS_DIM, first)
+        self.window = window
+        self.sizes = (obs_dim(window), ORDER * first, ORDER * second, ACTION_DIM)
+        self.input = nn.Linear(obs_dim(window), first)
         self.hidden = nn.Linear(ORDER * first, second)
         self.output = nn.Parameter(torch.randn(second, ACTION_DIM) / np.sqrt(ORDER * second))
 
-        maps = [observation_map(s) for s in SYMMETRIES]
+        maps = [observation_map(s, window) for s in SYMMETRIES]
         inverses = [_find(np.linalg.inv(s).round().astype(int)) for s in SYMMETRIES]
         # relative[h, g] is the symmetry that takes orientation h to orientation g.
         relative = [[_find(SYMMETRIES[inverses[h]] @ SYMMETRIES[g]) for g in range(ORDER)] for h in range(ORDER)]

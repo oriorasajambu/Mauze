@@ -1,7 +1,8 @@
-"""Train the built-in Mauze AI and write it as a `mauze-ai-v1` .safetensors file.
+"""Train a Mauze AI model and write it as a .safetensors file.
 
     python training/train.py                  # the full recipe, writes public/models/
-    python training/train.py --rounds 60 --out /tmp/try.safetensors
+    python training/train.py --rounds 60 --out training/runs/try.safetensors
+    python training/train.py --rounds 60 --out training/runs/try.safetensors --resume
 
 Each round builds fresh mazes, lets the current network walk them, and labels every state it reached
 with the true cost of each move (see `rollout.py`). The loss has two parts:
@@ -13,11 +14,15 @@ with the true cost of each move (see `rollout.py`). The loss has two parts:
   wrong. Minimising the expected detour directly does not, and never learned to skip dead ends.
 
 The states come from the network's own walks, so it trains on the situations it really gets into.
+
+Next to the model it keeps a `.checkpoint.pt` file with everything needed to carry on where it stopped.
+`--resume` gives the same model as a run that never stopped.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import time
 from collections import Counter
 from contextlib import contextmanager
@@ -29,7 +34,7 @@ from safetensors.torch import save_file
 from torch import nn
 from torch.nn import functional as F
 
-from mauze_env import SIZES, make_maze
+from mauze_env import LAYERS, SIZES, WINDOW, make_maze
 from network import SymmetricPolicy
 from rollout import SOLVED, collect, play
 
@@ -97,16 +102,23 @@ def gather(network: SymmetricPolicy, round_index: int, seed: int, clock: Stopwat
         with clock.time("mazes"):
             walls, starts, exits, _ = build_mazes(f"train-{seed}-{round_index}", size, count)
         with clock.time("walks"):
-            obs, legal, costs, slips, counts, moved = collect(
+            header, window, legal, costs, slips, counts, moved = collect(
                 walls, SIZES[size], starts, exits, arrays, EXPLORE, KEEP_PLAIN, STATES_PER_MAZE[size],
                 seed * 1_000_003 + round_index * 10_007 + SIZES[size],
             )
-        used = np.arange(obs.shape[1])[None] < counts[:, None]
+        used = np.arange(header.shape[1])[None] < counts[:, None]
         legal_moves = (legal[used][:, None] >> np.arange(4)) & 1 == 1
-        parts.append((obs[used], legal_moves, costs[used], slips[used]))
+        parts.append((header[used], window[used], legal_moves, costs[used], slips[used]))
         moves += moved.sum()
     *states, slipped = (torch.from_numpy(np.concatenate(column)) for column in zip(*parts))
     return tuple(states), tuple(column[slipped] for column in states), int(slipped.sum()) / moves
+
+
+def to_observations(header, window):
+    """Join the two stored parts of the observations into the network's input."""
+    window = window.float()
+    window[:, -(window.shape[1] // LAYERS) :] *= 0.25
+    return torch.cat((header, window), dim=1)
 
 
 def loss_parts(network, obs, legal, costs):
@@ -131,20 +143,31 @@ def validate(network, validation):
     return scores
 
 
-def save_model(network, path: Path) -> None:
+def save_model(network, path: Path, half: bool) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     state = {}
     with torch.no_grad():
         for i, (weight, bias) in enumerate(network.dense()):
             state[f"layers.{2 * i}.weight"] = weight.contiguous()
             state[f"layers.{2 * i}.bias"] = bias.contiguous()
+    if half:
+        state = {name: tensor.half() for name, tensor in state.items()}
+    window = network.window
+    codename = CODENAME if path == DEFAULT_OUT else "trial"
     metadata = {
-        "contract": "mauze-ai-v1",
+        "contract": "mauze-ai-v1" if window == WINDOW else f"trial-{window}x{window}",
         "activation": "relu",
-        "codename": CODENAME,
-        "description": f"Mauze AI ({CODENAME}), the built-in policy MLP ({' -> '.join(map(str, network.sizes))})",
+        "codename": codename,
+        "description": f"Mauze AI ({codename}), a policy MLP ({' -> '.join(map(str, network.sizes))})",
     }
     save_file(state, path, metadata=metadata)
+
+
+def save_checkpoint(path: Path, contents: dict) -> None:
+    """Write beside the old file and swap, so that stopping halfway never leaves a broken checkpoint."""
+    unfinished = path.with_suffix(".tmp")
+    torch.save(contents, unfinished)
+    os.replace(unfinished, path)
 
 
 def main() -> None:
@@ -152,11 +175,17 @@ def main() -> None:
     parser.add_argument("--rounds", type=int, default=500)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--check-every", type=int, default=20)
+    parser.add_argument("--window", type=int, default=WINDOW, help="cells across the mouse's view, an odd number")
+    parser.add_argument("--features", type=int, nargs=2, default=FEATURES, help="shared features per hidden layer")
+    parser.add_argument("--half", action="store_true", help="write the model in half precision")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--resume", action="store_true", help="carry on from the checkpoint next to --out")
     args = parser.parse_args()
+    checkpoint_path = args.out.with_suffix(".checkpoint.pt")
+    recipe = {"rounds": args.rounds, "seed": args.seed, "window": args.window, "features": tuple(args.features)}
 
     torch.manual_seed(args.seed)
-    network = SymmetricPolicy(FEATURES)
+    network = SymmetricPolicy(args.features, args.window)
     averaged = torch.optim.swa_utils.AveragedModel(
         network, multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(AVERAGE_DECAY)
     )
@@ -167,19 +196,30 @@ def main() -> None:
     clock = Stopwatch()
     recent, lessons = [], None
     best = None
-    began = time.time()
-    for round_index in range(1, args.rounds + 1):
+    first_round, seconds_before = 1, 0.0
+    if args.resume:
+        saved = torch.load(checkpoint_path)
+        if saved["recipe"] != recipe:
+            raise SystemExit(f"{checkpoint_path} belongs to another run: {saved['recipe']}, not {recipe}.")
+        for part, state in zip((network, averaged, optimizer, schedule), saved["states"]):
+            part.load_state_dict(state)
+        torch.set_rng_state(saved["rng"])
+        recent, lessons, best = saved["recent"], saved["lessons"], saved["best"]
+        first_round, seconds_before = saved["round"] + 1, saved["seconds"]
+    began = time.time() - seconds_before
+    for round_index in range(first_round, args.rounds + 1):
         states, slips, mistake_rate = gather(network, round_index, args.seed, clock)
         recent = [*recent[-(ROUNDS_KEPT - 1) :], states]
         lessons = tuple(torch.cat(columns)[-SLIPS_KEPT:] for columns in zip(lessons, slips)) if lessons else slips
-        obs, legal, costs = (torch.cat(column) for column in zip(*recent, lessons))
+        header, window, legal, costs = (torch.cat(column) for column in zip(*recent, lessons))
         progress = (round_index - 1) / max(1, args.rounds - 1)
         rules_weight = RULES_WEIGHT[0] + progress * (RULES_WEIGHT[1] - RULES_WEIGHT[0])
         totals = np.zeros(2)
-        batches = torch.randperm(len(obs)).split(BATCH)
+        batches = torch.randperm(len(header)).split(BATCH)
         with clock.time("learning"):
             for batch in batches:
-                rules, route = loss_parts(network, obs[batch], legal[batch], costs[batch])
+                obs = to_observations(header[batch], window[batch])
+                rules, route = loss_parts(network, obs, legal[batch], costs[batch])
                 optimizer.zero_grad()
                 (rules_weight * rules + ROUTE_WEIGHT * route).backward()
                 nn.utils.clip_grad_norm_(network.parameters(), 1.0)
@@ -202,8 +242,21 @@ def main() -> None:
             # An unsolved maze scores 0, so the ratio already rewards reliability. Sizes count equally.
             score = np.mean([ratio for _, ratio in scores.values()])
             if best is None or score >= best:
-                best = score
-                save_model(averaged.module, args.out)
+                best = float(score)
+                save_model(averaged.module, args.out, args.half)
+            save_checkpoint(
+                checkpoint_path,
+                {
+                    "recipe": recipe,
+                    "round": round_index,
+                    "seconds": time.time() - began,
+                    "states": [part.state_dict() for part in (network, averaged, optimizer, schedule)],
+                    "rng": torch.get_rng_state(),
+                    "recent": recent,
+                    "lessons": lessons,
+                    "best": best,
+                },
+            )
 
 
 if __name__ == "__main__":

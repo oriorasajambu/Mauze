@@ -7,7 +7,7 @@ for every state, with no need to estimate a value function:
 * Moving into an unvisited branch is always legal. It costs nothing if the exit is inside, and twice
   the branch's size otherwise.
 * Going back to the parent is legal only once every unvisited branch is a visible dead end, one that
-  ends inside the 7x7 window.
+  ends inside the window.
 * Re-entering a finished branch is never legal.
 """
 
@@ -16,7 +16,7 @@ from __future__ import annotations
 import numpy as np
 from numba import njit, prange
 
-from mauze_env import DX, DY, OBS_DIM, RADIUS, bfs, encode
+from mauze_env import DX, DY, HEADER_DIM, bfs, encode, window_radius
 
 # The exit offset is divided by (size - 1), so a cell can only be ruled out as the exit if it is
 # ruled out at every size the app offers.
@@ -25,9 +25,10 @@ _SPANS = np.array([14.0, 30.0, 60.0, 120.0])
 LOOP_THRESHOLD = 4  # same guards as src/core/solvers/safetensorsSolver.ts
 STEP_CAP = 25_000
 
-# How far a branch may reach and still count as a visible dead end. Near ones should be skipped, the
-# ones that fill the window may be, and the gap spares the network a knife-edge rule.
-SHOULD_SKIP, MAY_SKIP = 2, RADIUS
+# How far a branch may reach and still count as a visible dead end. Those that fill the window may be
+# skipped, those that stay this many cells inside its edge should be, and the gap spares the network a
+# knife-edge rule.
+SKIP_GAP = 1
 
 # A short dead end wastes only a few steps, too faint a signal to learn from beside the cost of a wrong
 # turn. Skipping one is always right, so this floor speeds up learning without biasing any trade-off.
@@ -68,9 +69,9 @@ def is_visible_dead_end(walls, width, cell, d, exit_cell, reach) -> bool:
 
 @njit(cache=True, fastmath=True)
 def forward(obs, w0, b0, w1, b1, w2, b2, h0, h1, out) -> None:
-    """The 257 -> h0 -> h1 -> 4 ReLU network. `w0t` skips zero inputs, which are most of them."""
+    """The inputs -> h0 -> h1 -> 4 ReLU network. It skips zeros, which are about half of the inputs."""
     h0[:] = b0
-    for i in range(OBS_DIM):
+    for i in range(obs.shape[0]):
         v = obs[i]
         if v != 0:
             row = w0[i]
@@ -92,7 +93,7 @@ def forward(obs, w0, b0, w1, b1, w2, b2, h0, h1, out) -> None:
 
 
 @njit(cache=True)
-def _label(walls, width, cell, exit_cell, parent, size, on_path, visits, shortest, costs):
+def _label(walls, width, cell, exit_cell, parent, size, on_path, visits, shortest, radius, costs):
     """Fill `costs` for each direction and return the bitmask of legal ones."""
     legal = 0
     live = False
@@ -105,7 +106,7 @@ def _label(walls, width, cell, exit_cell, parent, size, on_path, visits, shortes
         if nb == parent[cell] or visits[nb] > 0:
             continue
         legal |= 1 << d
-        dead = is_visible_dead_end(walls, width, cell, d, exit_cell, MAY_SKIP)
+        dead = is_visible_dead_end(walls, width, cell, d, exit_cell, radius)
         live |= not dead
         if on_path[nb]:
             costs[d] = 0.0
@@ -114,7 +115,7 @@ def _label(walls, width, cell, exit_cell, parent, size, on_path, visits, shortes
         # Otherwise the mouse is already in a wrong branch and has to walk this part of it anyway.
     if not live and parent[cell] >= 0:
         for d in range(4):
-            if legal & (1 << d) and is_visible_dead_end(walls, width, cell, d, exit_cell, SHOULD_SKIP):
+            if legal & (1 << d) and is_visible_dead_end(walls, width, cell, d, exit_cell, radius - SKIP_GAP):
                 costs[d] = max(costs[d], DEAD_END_COST)
         for d in range(4):
             if cell + DX[d] + DY[d] * width == parent[cell]:
@@ -146,10 +147,15 @@ def collect(walls, width, starts, exits, net, explore, keep_plain, limit, seed):
     """Walk each maze with the network, correcting illegal moves, and record labelled states.
 
     Returns observations, legal masks, costs and whether the network slipped, then per maze the number of
-    states recorded and moves made.
+    states recorded and moves made. Each observation comes in two parts: the leading values, and the window as
+    small integers with visits counted in quarters, because a wide window of floats fills the memory.
     """
     n = starts.shape[0]
-    obs_out = np.empty((n, limit, OBS_DIM), dtype=np.float32)
+    inputs = net[0].shape[0]
+    radius = window_radius(inputs)
+    cells = (2 * radius + 1) ** 2
+    header_out = np.empty((n, limit, HEADER_DIM), dtype=np.float32)
+    window_out = np.empty((n, limit, inputs - HEADER_DIM), dtype=np.uint8)
     legal_out = np.empty((n, limit), dtype=np.uint8)
     cost_out = np.empty((n, limit, 4), dtype=np.float32)
     counts = np.zeros(n, dtype=np.int64)
@@ -164,7 +170,7 @@ def collect(walls, width, starts, exits, net, explore, keep_plain, limit, seed):
         dist, parent, size, on_path = _tree(grid, width, starts[m], exit_cell)
         shortest = dist[exit_cell]
         visits = np.zeros(grid.shape[0], dtype=np.int64)
-        obs = np.empty(OBS_DIM, dtype=np.float32)
+        obs = np.empty(inputs, dtype=np.float32)
         h0 = np.empty(b0.shape[0], dtype=np.float32)
         h1 = np.empty(b1.shape[0], dtype=np.float32)
         logits = np.empty(4, dtype=np.float32)
@@ -174,7 +180,7 @@ def collect(walls, width, starts, exits, net, explore, keep_plain, limit, seed):
         k = 0
         while cell != exit_cell and k < limit:
             encode(grid, width, cell, prev, exit_cell, visits, obs)
-            legal = _label(grid, width, cell, exit_cell, parent, size, on_path, visits, shortest, costs)
+            legal = _label(grid, width, cell, exit_cell, parent, size, on_path, visits, shortest, radius, costs)
             forward(obs, w0, b0, w1, b1, w2, b2, h0, h1, logits)
             open_count, choice, best_legal = 0, -1, -1
             for d in range(4):
@@ -191,7 +197,9 @@ def collect(walls, width, starts, exits, net, explore, keep_plain, limit, seed):
             if open_count > 1 and (
                 wrong or (on_path[cell] and open_count > 2) or np.random.random() < keep_plain * (open_count - 1) ** 2
             ):
-                obs_out[m, k] = obs
+                header_out[m, k] = obs[:HEADER_DIM]
+                for i in range(inputs - HEADER_DIM):
+                    window_out[m, k, i] = np.uint8(obs[HEADER_DIM + i] * (4 if i >= 4 * cells else 1))
                 legal_out[m, k] = legal
                 cost_out[m, k] = costs
                 slip_out[m, k] = wrong
@@ -206,7 +214,7 @@ def collect(walls, width, starts, exits, net, explore, keep_plain, limit, seed):
             cell = cell + DX[d] + DY[d] * width
             visits[cell] += 1
         counts[m] = k
-    return obs_out, legal_out, cost_out, slip_out, counts, moves
+    return header_out, window_out, legal_out, cost_out, slip_out, counts, moves
 
 
 @njit(cache=True, parallel=True)
@@ -223,7 +231,7 @@ def play(walls, width, starts, exits, net):
         visits = np.zeros(total, dtype=np.int64)
         edge_seen = np.full((total, 4), -1, dtype=np.int64)
         edge_repeats = np.zeros((total, 4), dtype=np.int64)
-        obs = np.empty(OBS_DIM, dtype=np.float32)
+        obs = np.empty(w0.shape[0], dtype=np.float32)
         h0 = np.empty(b0.shape[0], dtype=np.float32)
         h1 = np.empty(b1.shape[0], dtype=np.float32)
         logits = np.empty(4, dtype=np.float32)
