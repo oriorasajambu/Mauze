@@ -12,6 +12,7 @@ npm test                               # vitest run
 npx vitest run tests/core.test.ts      # one file
 npm run build                          # tsc --noEmit, then vite build; the only type check there is
 npm run benchmark -- --mazes 20        # quick score of the built-in model; without the flag it rewrites RESULTS.md
+npm run compare -- a.safetensors b.safetensors   # models on the same mazes; --prefix compare is for final decisions only
 ```
 
 There is no linter. Match the code around you: two spaces, single quotes, semicolons, trailing commas,
