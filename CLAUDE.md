@@ -11,6 +11,7 @@ npm run dev
 npm test                               # vitest run
 npx vitest run tests/core.test.ts      # one file
 npm run build                          # tsc --noEmit, then vite build; the only type check there is
+npm run benchmark -- --mazes 20        # quick score of the built-in model; without the flag it rewrites RESULTS.md
 ```
 
 There is no linter. Match the code around you: two spaces, single quotes, semicolons, trailing commas,
@@ -25,6 +26,8 @@ There is no linter. Match the code around you: two spaces, single quotes, semico
 | `src/render` | Draws canvases: `mazeLayer.ts` caches the walls offscreen, `overlayLayer.ts` draws what moves | `core`, `engine` |
 | `src/ui` | `controls.ts` (the HUD), `urlState.ts` (share links), `exportRun.ts` (JSON runs) | `core`, `engine` |
 | `src/main.ts` | Wires them together and holds the app state | everything |
+| `scripts` | Benchmark and training fixtures, run with `vite-node` | `core`, `ui` |
+| `training` | Python that trains Mauze AI. The app never runs it. Start with `training/README.md` | |
 
 **A solver runs to the end first, then the runner replays it.** `solve()` returns a list of `SolveEvent`s
 and final metrics, and playback, export and import all use that recording. Never compute a solve step
@@ -33,6 +36,9 @@ during playback.
 **Generators and solvers are plugins.** Add one by implementing `MazeGeneratorPlugin` or
 `MazeSolverPlugin` and registering it in that folder's `registry.ts`. The dropdowns, share links and
 exports pick it up from there.
+
+**Mauze AI is a lazy solver** (`src/core/solvers/builtInSolver.ts`). Its weights load on first use, so `solve()`
+throws until `load()` has finished. `main.ts` handles the wait in `loadSelectedSolvers`.
 
 ## Rules that must not break
 
@@ -44,7 +50,9 @@ exports pick it up from there.
   two cells, so change it only with `carveWall` or `carveBetween`. Exported runs store these bytes as they are.
 - **`mauze-ai-v1` is frozen.** People train models against the 257 inputs and the N, E, S, W output order in
   `src/core/ai/contract.ts`. Any change to what a value means needs a new contract version, not an edit. The
-  README and the contract window in `controls.ts` describe it too.
+  README and the contract window in `controls.ts` describe it too, and `training/mauze_env.py` copies it.
+- **The Python engine copy must match the TypeScript one.** After changing the generator, exit picker, `Rng` or
+  observation, run `npm run fixtures` and `pytest training`, then retrain.
 - **Solver and generator ids are public.** Links and exported runs contain them.
 - **Changing the shape of an exported run** means raising `RUN_SCHEMA_VERSION`. Exports never contain model
   weights.
@@ -52,10 +60,13 @@ exports pick it up from there.
   `/Mauze/`. The base was once `/mauze/`, and the live page was blank. `tests/deploy.test.ts` guards this.
 - **Load files in `public/` through `import.meta.env.BASE_URL`**, never from a path that starts with `/`.
 
+- **A new built-in model takes the next codename** in `training/README.md` and a new file name, and ships with a
+  fresh `RESULTS.md`.
+
 ## Testing and shipping
 
-- Tests are in `tests/`, run in Node and cover `core`, the runner, share links, exports and the build. There is
-  no browser test, so check canvas or HUD changes in `npm run dev`, on Massive too, since it has 14,641 cells.
+- Tests are in `tests/`, run in Node and cover `core`, the runner, share links, exports and the build.
+  `app.test.ts` starts the whole app in happy-dom, which draws nothing, so check canvas or HUD changes in `npm run dev`, on Massive too, since it has 14,641 cells.
 - Run `npm test` and `npm run build` before you push. No workflow runs on pull requests, and the deploy runs
   the build but not the tests.
 - Work on a branch and open one pull request per change. The repo owner decides when it merges.

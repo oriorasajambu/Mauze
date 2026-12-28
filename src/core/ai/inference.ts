@@ -56,7 +56,11 @@ interface LinearLayerSpec {
   name: string;
   outFeatures: number;
   inFeatures: number;
-  weight: Float32Array;
+  /** Weights grouped by input, so an input of zero can be skipped in one go */
+  weightByInput: Float32Array;
+  /** Scratch space: running output sums, and the indices of the inputs that are not zero */
+  sums: Float64Array;
+  activeInputs: Int32Array;
   bias: Float32Array | null;
   normWeight: Float32Array | null;
   normBias: Float32Array | null;
@@ -150,20 +154,48 @@ function applyLayerNormInPlace(
   }
 }
 
+function groupByInput(weight: Float32Array, outFeatures: number, inFeatures: number): Float32Array {
+  const grouped = new Float32Array(weight.length);
+  for (let o = 0; o < outFeatures; o++) {
+    for (let i = 0; i < inFeatures; i++) {
+      grouped[i * outFeatures + o] = weight[o * inFeatures + i];
+    }
+  }
+  return grouped;
+}
+
 function executeLinear(
   input: Float32Array,
   layer: LinearLayerSpec,
   output: Float32Array,
 ): void {
-  const { outFeatures, inFeatures, weight, bias } = layer;
-  for (let o = 0; o < outFeatures; o++) {
-    let sum = bias ? bias[o] : 0;
-    const rowOffset = o * inFeatures;
-    for (let i = 0; i < inFeatures; i++) {
-      sum += weight[rowOffset + i] * input[i];
-    }
-    output[o] = sum;
+  const { outFeatures, inFeatures, weightByInput: w, sums, activeInputs, bias } = layer;
+  if (bias) sums.set(bias);
+  else sums.fill(0);
+
+  // Most wall bits, visit counts and ReLU outputs are zero, so skip those. Taking the rest four at a time
+  // saves reading and writing the running sums, and adds in the same order as one at a time would.
+  let active = 0;
+  for (let i = 0; i < inFeatures; i++) {
+    if (input[i] !== 0) activeInputs[active++] = i;
   }
+  let k = 0;
+  for (; k + 3 < active; k += 4) {
+    const [i0, i1, i2, i3] = [activeInputs[k], activeInputs[k + 1], activeInputs[k + 2], activeInputs[k + 3]];
+    const [x0, x1, x2, x3] = [input[i0], input[i1], input[i2], input[i3]];
+    const [r0, r1, r2, r3] = [i0 * outFeatures, i1 * outFeatures, i2 * outFeatures, i3 * outFeatures];
+    for (let o = 0; o < outFeatures; o++) {
+      sums[o] = sums[o] + w[r0 + o] * x0 + w[r1 + o] * x1 + w[r2 + o] * x2 + w[r3 + o] * x3;
+    }
+  }
+  for (; k < active; k++) {
+    const value = input[activeInputs[k]];
+    const row = activeInputs[k] * outFeatures;
+    for (let o = 0; o < outFeatures; o++) {
+      sums[o] += w[row + o] * value;
+    }
+  }
+  output.set(sums);
   if (layer.normWeight) {
     applyLayerNormInPlace(output, layer.normWeight, layer.normBias);
   }
@@ -515,7 +547,9 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
       name: prefix,
       outFeatures,
       inFeatures,
-      weight: wt.data,
+      weightByInput: groupByInput(wt.data, outFeatures, inFeatures),
+      sums: new Float64Array(outFeatures),
+      activeInputs: new Int32Array(inFeatures),
       bias: bt ? bt.data : null,
       normWeight,
       normBias,

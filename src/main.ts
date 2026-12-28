@@ -14,9 +14,13 @@ import {
   toIndex,
 } from './core/maze';
 import { createRng, generateRandomSeed } from './core/rng';
+import { isLazySolver } from './core/solvers/builtInSolver';
 import {
   DEFAULT_SOLVER_A_ID,
+  DEFAULT_SOLVER_B_ID,
+  type MazeSolverPlugin,
   NONE_SOLVER_ID,
+  type SolverRunInput,
   type SolverRunOutput,
   solverRegistry,
 } from './core/solvers/registry';
@@ -66,6 +70,25 @@ function slugifyModelId(filename: string, index: number): string {
   return `byo-${stem || 'model'}-${index}`;
 }
 
+/** Stands in for a run while its model downloads: the mouse waits at Start. */
+function createWaitingRun(plugin: MazeSolverPlugin, shortestPathLength: number): SolverRunOutput {
+  return {
+    solverId: plugin.id,
+    solverName: plugin.name,
+    events: [],
+    finalPath: [],
+    metrics: {
+      solved: false,
+      stepsTaken: 0,
+      cellsExplored: 0,
+      backtrackCount: 0,
+      shortestPathLength,
+      optimalPathRatio: 0,
+      solveTimeMs: 0,
+    },
+  };
+}
+
 function bootstrap(): void {
   const appRoot = document.querySelector<HTMLElement>('#app');
   if (!appRoot) {
@@ -79,6 +102,8 @@ function bootstrap(): void {
   let animateCarve = false;
   let activeContext!: ActiveMazeContext;
   let uploadedModelSeq = 0;
+  let isLoadingSolvers = false;
+  let solverLoadTicket = 0;
 
   const camera = new Camera();
   const mazeLayer = new MazeLayer();
@@ -219,24 +244,25 @@ function bootstrap(): void {
         controls.showToast(`Downloaded ${SAMPLE_MODEL_FILENAME}`);
       },
 
+      // The HUD disables these buttons while a model downloads, but the keyboard shortcuts still fire.
       onReleaseMice() {
-        runner.releaseMice(true);
+        if (!isLoadingSolvers) runner.releaseMice(true);
       },
 
       onTogglePlayPause() {
-        runner.togglePlayPause();
+        if (!isLoadingSolvers) runner.togglePlayPause();
       },
 
       onStepForward() {
-        runner.stepForward();
+        if (!isLoadingSolvers) runner.stepForward();
       },
 
       onRestart() {
-        runner.restart();
+        if (!isLoadingSolvers) runner.restart();
       },
 
       onSkipToEnd() {
-        runner.skipToEnd();
+        if (!isLoadingSolvers) runner.skipToEnd();
       },
 
       onSpeedChange(speedIndex) {
@@ -286,6 +312,7 @@ function bootstrap(): void {
         try {
           const imported = await readDebugRunFile(file);
           const preset = inferSizePreset(imported.maze.width, imported.maze.height);
+          cancelSolverLoading(); // The recorded run replays without its model.
 
           activeContext = {
             seed: imported.raw.seed,
@@ -381,6 +408,53 @@ function bootstrap(): void {
     },
   });
 
+  function cancelSolverLoading(): void {
+    solverLoadTicket++;
+    isLoadingSolvers = false;
+    controls.setSolverLoading(null);
+  }
+
+  /**
+   * Download the models of any selected solver that needs one, then run it on the current maze.
+   * A newer selection, maze or import takes over from a download that is still under way.
+   */
+  async function loadSelectedSolvers(): Promise<void> {
+    cancelSolverLoading();
+    const waiting = [currentUrlState.solverA, currentUrlState.solverB]
+      .filter((id) => id !== NONE_SOLVER_ID)
+      .map((id) => solverRegistry.get(id))
+      .filter(isLazySolver)
+      .filter((plugin) => !plugin.isReady);
+    if (waiting.length === 0) return;
+
+    const ticket = solverLoadTicket;
+    isLoadingSolvers = true;
+    controls.setSolverLoading(waiting[0].name);
+
+    try {
+      await Promise.all(waiting.map((plugin) => plugin.load()));
+      if (ticket !== solverLoadTicket) return;
+    } catch (err) {
+      if (ticket !== solverLoadTicket) return;
+      const failed = new Set(waiting.map((plugin) => plugin.id));
+      currentUrlState = {
+        ...currentUrlState,
+        solverA: failed.has(currentUrlState.solverA) ? DEFAULT_SOLVER_A_ID : currentUrlState.solverA,
+        solverB: failed.has(currentUrlState.solverB) ? DEFAULT_SOLVER_B_ID : currentUrlState.solverB,
+      };
+      writeUrlState(currentUrlState);
+      const reason = err instanceof Error ? err.message : 'The model could not be loaded.';
+      controls.showToast(`${reason} Pick it again to retry.`, 'error');
+    }
+    recomputeSolvers(false);
+  }
+
+  function runSolver(plugin: MazeSolverPlugin, input: SolverRunInput): SolverRunOutput {
+    return isLazySolver(plugin) && !plugin.isReady
+      ? createWaitingRun(plugin, input.shortestPathLength)
+      : plugin.solve(input);
+  }
+
   function runConfiguredSolvers(
     maze: MazeGrid,
     startIndex: number,
@@ -392,7 +466,7 @@ function bootstrap(): void {
   ): { solverA: SolverRunOutput; solverB: SolverRunOutput | null } {
     const baseRng = createRng(seed);
     const pluginA = solverRegistry.get(solverAId);
-    const solverA = pluginA.solve({
+    const solverA = runSolver(pluginA, {
       maze,
       start: startIndex,
       exit: exitIndex,
@@ -403,7 +477,7 @@ function bootstrap(): void {
     let solverB: SolverRunOutput | null = null;
     if (solverBId !== NONE_SOLVER_ID) {
       const pluginB = solverRegistry.get(solverBId);
-      solverB = pluginB.solve({
+      solverB = runSolver(pluginB, {
         maze,
         start: startIndex,
         exit: exitIndex,
@@ -485,6 +559,7 @@ function bootstrap(): void {
 
     hoverCell = null;
     controls.updateHoverCell(null, preset.width, preset.height);
+    void loadSelectedSolvers();
   }
 
   function recomputeSolvers(autoPlay: boolean): void {
@@ -512,6 +587,7 @@ function bootstrap(): void {
     });
 
     runner.updateSolvers(solverA, solverB, autoPlay);
+    void loadSelectedSolvers();
   }
 
   function syncViewportSize(refit: boolean): void {
