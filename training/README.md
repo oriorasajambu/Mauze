@@ -15,9 +15,9 @@ Zephryn.
 
 ## Train it yourself
 
-You need Python 3.11 or newer and Node.js 22. No GPU: the full run took about 32 minutes on 4 CPU cores of
-a Linux machine with Python 3.13. **Windows is untested**, though nothing here is meant to be Linux-only.
-Every run starts from scratch. On Linux, `pip` fetches the GPU build of PyTorch, so allow about 6 GB of disk.
+You need Python 3.11 or newer and Node.js 22 or newer. No GPU: the full run took about 32 minutes on 4 CPU
+cores of a Linux machine with Python 3.13. It also runs on Windows 11 with Python 3.13, where 60 rounds took
+3 minutes 20 seconds on a Core i7-14650HX. Every run starts from scratch. On Linux, `pip` fetches the GPU build of PyTorch, so allow about 6 GB of disk.
 
 Run everything from the root of the repo. First, set up once.
 
@@ -34,12 +34,13 @@ Windows (PowerShell):
 
 ```powershell
 npm ci
-py -m venv training\.venv
+python -m venv training\.venv
 training\.venv\Scripts\Activate.ps1
 pip install -r training\requirements.txt
 ```
 
-If PowerShell refuses to run the activate script, use `training\.venv\Scripts\activate.bat` from Command
+Check `python --version` first. `py` may pick a different Python, such as one that belongs to another tool
+and can vanish with it. If PowerShell refuses to run the activate script, use `training\.venv\Scripts\activate.bat` from Command
 Prompt instead. The first run of each command is slower, because Numba compiles the maze code.
 
 The rest is the same everywhere:
@@ -50,6 +51,9 @@ python training/train.py --rounds 60 --out try.safetensors   # a few minutes, le
 npm run benchmark -- --model try.safetensors --mazes 50      # score it, writes nothing
 ```
 
+Each progress line is followed by the time spent making mazes, walking and labelling them, learning, and
+validating. The same seed gives the same weights on the same machine.
+
 You can also drop `try.safetensors` on the app's upload box and race it against Axion. A short run solves
 fewer of the big mazes than a full one.
 
@@ -58,6 +62,20 @@ top of `train.py`.
 
 **`python training/train.py` with no `--out` replaces the model of the current codename.** Use that only to
 ship one.
+
+### Compare models
+
+```bash
+npm run compare -- public/models/mauze-ai-axion.safetensors try.safetensors --mazes 200   # a quick look
+npm run compare -- public/models/mauze-ai-axion.safetensors try.safetensors               # 12,000 mazes
+```
+
+This plays every model on the same mazes with the app's own solver, so its step cap and loop guard apply. The
+first model is the baseline. The others get their mean difference in optimal ratio with a 95% bootstrap
+interval over the mazes. If the interval includes zero, the mazes don't tell the two models apart.
+
+It uses the `validation-` mazes unless you pass `--prefix`. **Keep `--prefix compare` for the final decision
+between finished models.** Tuning on those mazes would make them useless for it.
 
 ### Ship a new model
 
@@ -90,8 +108,9 @@ teacher can already work out the exact cost of each move. Baryon is planned to a
 **No favourite direction.** The weights are tied so that turning or mirroring a maze turns or mirrors
 the choice (`network.py`). The exported file is still a plain MLP.
 
-**Unseen mazes.** Seeds start with `train-` for training, `validation-` for picking the best round, and
-`benchmark-` for the published scores, so the scores come from mazes the model never saw.
+**Unseen mazes.** Seeds start with `train-` for training, `validation-` for picking the best round and tuning,
+`benchmark-` for the published scores, and `compare-` for deciding between finished models. So the scores
+come from mazes the model never saw.
 
 ## Files
 
@@ -102,3 +121,4 @@ the choice (`network.py`). The exported file is still a plain MLP.
 | `network.py` | The direction-neutral network |
 | `train.py` | The training loop and the `.safetensors` export |
 | `test_*.py`, `fixtures/` | Proof that the Python copy matches the app |
+| `NOTES.md` | Settings, measurements and decisions on the way to Baryon |

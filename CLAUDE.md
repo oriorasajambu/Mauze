@@ -27,7 +27,7 @@ There is no linter. Match the code around you: two spaces, single quotes, semico
 | `src/render` | Draws canvases: `mazeLayer.ts` caches the walls offscreen, `overlayLayer.ts` draws what moves | `core`, `engine` |
 | `src/ui` | `controls.ts` (the HUD), `urlState.ts` (share links), `exportRun.ts` (JSON runs) | `core`, `engine` |
 | `src/main.ts` | Wires them together and holds the app state | everything |
-| `scripts` | Benchmark and training fixtures, run with `vite-node` | `core`, `ui` |
+| `scripts` | Benchmark, model comparison and training fixtures, run with `vite-node` | `core`, `ui` |
 | `training` | Python that trains Mauze AI. The app never runs it. Start with `training/README.md` | |
 
 **A solver runs to the end first, then the runner replays it.** `solve()` returns a list of `SolveEvent`s
