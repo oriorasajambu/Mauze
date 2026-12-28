@@ -1,0 +1,60 @@
+import type { DirectionBit } from './maze';
+
+/**
+ * Stream of events emitted by maze generators for both instant carving and animated playback.
+ */
+export type CarveEvent =
+  | {
+      type: 'visit';
+      cell: number;
+    }
+  | {
+      type: 'carve';
+      from: number;
+      to: number;
+      dir: DirectionBit;
+    }
+  | {
+      type: 'backtrack';
+      from: number;
+      to: number;
+    }
+  | {
+      type: 'complete';
+      carvedEdges: number;
+    };
+
+/**
+ * Stream of events emitted by classical and AI solvers for deterministic playback and JSON export.
+ */
+export type SolveEvent =
+  | {
+      type: 'explore';
+      cell: number;
+      parent: number;
+      /** True when switching branches instead of stepping directly from the previously expanded cell */
+      branched: boolean;
+      /** Frontier cells added to the open set during this step */
+      frontierAdded: number[];
+      /** Optional per-step action logits [N, E, S, W] for v2/v3 .safetensors AI models */
+      logits?: [number, number, number, number];
+    }
+  | {
+      type: 'move';
+      from: number;
+      to: number;
+      /** True when retreating onto a previously visited cell */
+      backtrack: boolean;
+      /** Optional per-step action logits [N, E, S, W] for v2/v3 .safetensors AI models */
+      logits?: [number, number, number, number];
+    }
+  | {
+      type: 'backtrack';
+      from: number;
+      to: number;
+    }
+  | {
+      type: 'complete';
+      solved: boolean;
+      path: number[];
+    };

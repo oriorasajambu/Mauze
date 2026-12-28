@@ -1,0 +1,740 @@
+import type { CarveEvent, SolveEvent } from '../core/events';
+import {
+  ALL_WALLS,
+  type DirectionBit,
+  E,
+  type MazeGrid,
+  carveBetween,
+  cloneMazeGrid,
+  createMazeGrid,
+  directionBetween,
+  getAccessibleNeighbors,
+  reconstructPath,
+} from '../core/maze';
+import type { SolverMetrics, SolverRunOutput } from '../core/solvers/registry';
+
+export type RunnerPhase = 'carving' | 'ready' | 'solving' | 'finished';
+
+export interface SpeedOption {
+  readonly index: number;
+  readonly label: string;
+  readonly eventsPerSecond: number;
+  readonly isInstant: boolean;
+}
+
+export const SPEED_OPTIONS: readonly SpeedOption[] = [
+  { index: 0, label: '1x', eventsPerSecond: 12, isInstant: false },
+  { index: 1, label: '2x', eventsPerSecond: 25, isInstant: false },
+  { index: 2, label: '5x', eventsPerSecond: 60, isInstant: false },
+  { index: 3, label: '10x', eventsPerSecond: 150, isInstant: false },
+  { index: 4, label: '25x', eventsPerSecond: 400, isInstant: false },
+  { index: 5, label: '50x', eventsPerSecond: 950, isInstant: false },
+  { index: 6, label: '100x', eventsPerSecond: 2600, isInstant: false },
+  { index: 7, label: 'Instant', eventsPerSecond: Number.POSITIVE_INFINITY, isInstant: true },
+] as const;
+
+export const DEFAULT_SPEED_INDEX = 2; // 5x (60 steps/sec)
+
+export interface MouseTrackState {
+  readonly slot: 'A' | 'B';
+  readonly solverId: string;
+  readonly solverName: string;
+  readonly events: SolveEvent[];
+  cursor: number;
+  currentCell: number;
+  prevCell: number;
+  facing: DirectionBit;
+  explored: Uint8Array;
+  frontier: Uint8Array;
+  parents: Int32Array;
+  activeTrail: number[];
+  lastLogits: [number, number, number, number] | null;
+  modelMeta?: Record<string, unknown>;
+  completed: boolean;
+  solved: boolean;
+  finalMetrics: SolverMetrics;
+  liveMetrics: SolverMetrics;
+}
+
+export interface RunnerSessionInput {
+  finalMaze: MazeGrid;
+  carveEvents: CarveEvent[];
+  startIndex: number;
+  exitIndex: number;
+  shortestPathLength: number;
+  distancesFromStart: Int32Array;
+  solverA: SolverRunOutput;
+  solverB: SolverRunOutput | null;
+}
+
+export interface RunnerSnapshot {
+  phase: RunnerPhase;
+  isPlaying: boolean;
+  speedIndex: number;
+  speed: SpeedOption;
+  workingMaze: MazeGrid;
+  startIndex: number;
+  exitIndex: number;
+  shortestPathLength: number;
+  carveCursor: number;
+  carveTotal: number;
+  carveHeadCell: number;
+  trackA: MouseTrackState;
+  trackB: MouseTrackState | null;
+  solveProgress: number;
+  solveStepCurrent: number;
+  solveStepTotal: number;
+}
+
+export interface RunnerCallbacks {
+  /** Full maze wall grid changed (e.g. new maze, instant carve, or carve reset) */
+  onMazeReset?: (maze: MazeGrid) => void;
+  /** Incremental batch of carved cell pairs [fromIndex, toIndex] applied this frame */
+  onMazeCarveBatch?: (maze: MazeGrid, carvedPairs: Array<[number, number]>) => void;
+  /** Emitted whenever playback state, mouse positions, or live metrics update */
+  onUpdate?: (snapshot: RunnerSnapshot) => void;
+}
+
+export class Runner {
+  private session!: RunnerSessionInput;
+  private workingMaze!: MazeGrid;
+  private phase: RunnerPhase = 'ready';
+  private isPlaying = false;
+  private speedIndex = DEFAULT_SPEED_INDEX;
+
+  private carveCursor = 0;
+  private carveHeadCell = -1;
+
+  private trackA!: MouseTrackState;
+  private trackB: MouseTrackState | null = null;
+
+  private accumulator = 0;
+  private rafId: number | null = null;
+  private lastFrameTime = 0;
+
+  private readonly callbacks: RunnerCallbacks;
+
+  constructor(callbacks: RunnerCallbacks = {}) {
+    this.callbacks = callbacks;
+  }
+
+  loadSession(
+    session: RunnerSessionInput,
+    options: { animateCarve?: boolean; autoSolve?: boolean } = {},
+  ): void {
+    this.stopLoop();
+    this.session = session;
+    this.accumulator = 0;
+
+    this.trackA = this.createTrack('A', session.solverA);
+    this.trackB = session.solverB ? this.createTrack('B', session.solverB) : null;
+
+    const animateCarve = Boolean(options.animateCarve) && session.carveEvents.length > 0;
+    const isInstant = SPEED_OPTIONS[this.speedIndex].isInstant;
+
+    if (animateCarve && !isInstant) {
+      this.workingMaze = createMazeGrid(session.finalMaze.width, session.finalMaze.height, ALL_WALLS);
+      this.carveCursor = 0;
+      this.carveHeadCell = -1;
+      this.phase = 'carving';
+      this.callbacks.onMazeReset?.(this.workingMaze);
+      this.isPlaying = true;
+      this.startLoop();
+      this.emitUpdate();
+      return;
+    }
+
+    // Instant maze walls
+    this.workingMaze = cloneMazeGrid(session.finalMaze);
+    this.carveCursor = session.carveEvents.length;
+    this.carveHeadCell = -1;
+    this.phase = 'ready';
+    this.isPlaying = false;
+    this.callbacks.onMazeReset?.(this.workingMaze);
+
+    if (options.autoSolve) {
+      this.releaseMice(true);
+    } else {
+      this.emitUpdate();
+    }
+  }
+
+  /**
+   * Swap solver outputs on the existing maze without regenerating walls.
+   */
+  updateSolvers(
+    solverA: SolverRunOutput,
+    solverB: SolverRunOutput | null,
+    autoPlay = false,
+  ): void {
+    this.stopLoop();
+    this.accumulator = 0;
+    this.session = {
+      ...this.session,
+      solverA,
+      solverB,
+    };
+
+    if (this.phase === 'carving') {
+      // Finish carving first so mice run on the complete maze
+      this.workingMaze = cloneMazeGrid(this.session.finalMaze);
+      this.carveCursor = this.session.carveEvents.length;
+      this.carveHeadCell = -1;
+      this.callbacks.onMazeReset?.(this.workingMaze);
+    }
+
+    this.trackA = this.createTrack('A', solverA);
+    this.trackB = solverB ? this.createTrack('B', solverB) : null;
+    this.phase = 'ready';
+    this.isPlaying = false;
+
+    if (autoPlay) {
+      this.releaseMice(true);
+    } else {
+      this.emitUpdate();
+    }
+  }
+
+  /**
+   * Reset mice to Start and start solving (or complete immediately if speed is Instant).
+   */
+  releaseMice(autoPlay = true): void {
+    this.stopLoop();
+    this.accumulator = 0;
+
+    if (this.phase === 'carving') {
+      this.workingMaze = cloneMazeGrid(this.session.finalMaze);
+      this.carveCursor = this.session.carveEvents.length;
+      this.carveHeadCell = -1;
+      this.callbacks.onMazeReset?.(this.workingMaze);
+    }
+
+    this.resetSolverTracks();
+
+    if (!autoPlay) {
+      this.phase = 'ready';
+      this.isPlaying = false;
+      this.emitUpdate();
+      return;
+    }
+
+    this.phase = 'solving';
+    if (SPEED_OPTIONS[this.speedIndex].isInstant) {
+      this.advanceSolvers(Number.MAX_SAFE_INTEGER);
+      this.phase = 'finished';
+      this.isPlaying = false;
+      this.emitUpdate();
+      return;
+    }
+
+    this.isPlaying = true;
+    this.startLoop();
+    this.emitUpdate();
+  }
+
+  play(): void {
+    if (this.isPlaying) return;
+
+    if (this.phase === 'finished') {
+      this.resetSolverTracks();
+      this.phase = 'solving';
+    } else if (this.phase === 'ready') {
+      this.phase = 'solving';
+    }
+
+    if (SPEED_OPTIONS[this.speedIndex].isInstant) {
+      this.skipToEnd();
+      return;
+    }
+
+    this.accumulator = 0;
+    this.isPlaying = true;
+    this.startLoop();
+    this.emitUpdate();
+  }
+
+  pause(): void {
+    if (!this.isPlaying) return;
+    this.isPlaying = false;
+    this.stopLoop();
+    this.emitUpdate();
+  }
+
+  togglePlayPause(): void {
+    if (this.isPlaying) {
+      this.pause();
+    } else {
+      this.play();
+    }
+  }
+
+  /**
+   * Advance exactly 1 step while paused (ideal for inspecting imported debug runs).
+   */
+  stepForward(): void {
+    this.stopLoop();
+    this.isPlaying = false;
+    this.accumulator = 0;
+
+    if (this.phase === 'carving') {
+      this.stepCarveOnce();
+      this.emitUpdate();
+      return;
+    }
+
+    if (this.phase === 'finished') {
+      return;
+    }
+
+    if (this.phase === 'ready') {
+      this.phase = 'solving';
+    }
+
+    this.advanceSolvers(1);
+    if (this.areAllTracksComplete()) {
+      this.phase = 'finished';
+    }
+    this.emitUpdate();
+  }
+
+  /**
+   * Restart current phase back to step 0 (paused so user can Play or Step Forward).
+   */
+  restart(): void {
+    this.stopLoop();
+    this.isPlaying = false;
+    this.accumulator = 0;
+
+    if (this.phase === 'carving') {
+      this.workingMaze = createMazeGrid(this.session.finalMaze.width, this.session.finalMaze.height, ALL_WALLS);
+      this.carveCursor = 0;
+      this.carveHeadCell = -1;
+      this.callbacks.onMazeReset?.(this.workingMaze);
+      this.emitUpdate();
+      return;
+    }
+
+    this.resetSolverTracks();
+    this.phase = 'ready';
+    this.emitUpdate();
+  }
+
+  /**
+   * Jump straight to the end of the active phase.
+   */
+  skipToEnd(): void {
+    this.stopLoop();
+    this.isPlaying = false;
+    this.accumulator = 0;
+
+    if (this.phase === 'carving') {
+      this.workingMaze = cloneMazeGrid(this.session.finalMaze);
+      this.carveCursor = this.session.carveEvents.length;
+      this.carveHeadCell = -1;
+      this.phase = 'ready';
+      this.callbacks.onMazeReset?.(this.workingMaze);
+      this.emitUpdate();
+      return;
+    }
+
+    this.phase = 'solving';
+    this.advanceSolvers(Number.MAX_SAFE_INTEGER);
+    this.phase = 'finished';
+    this.emitUpdate();
+  }
+
+  setSpeedIndex(index: number): void {
+    const clamped = Math.max(0, Math.min(SPEED_OPTIONS.length - 1, Math.round(index)));
+    this.speedIndex = clamped;
+    this.accumulator = 0;
+
+    if (SPEED_OPTIONS[clamped].isInstant && this.isPlaying) {
+      this.skipToEnd();
+      return;
+    }
+
+    this.emitUpdate();
+  }
+
+  getSpeedIndex(): number {
+    return this.speedIndex;
+  }
+
+  getSnapshot(): RunnerSnapshot {
+    const totalA = this.trackA.events.length;
+    const totalB = this.trackB ? this.trackB.events.length : 0;
+    const solveStepTotal = Math.max(totalA, totalB);
+    const solveStepCurrent = Math.max(this.trackA.cursor, this.trackB ? this.trackB.cursor : 0);
+    const solveProgress = solveStepTotal > 0 ? Math.min(1, solveStepCurrent / solveStepTotal) : 0;
+
+    return {
+      phase: this.phase,
+      isPlaying: this.isPlaying,
+      speedIndex: this.speedIndex,
+      speed: SPEED_OPTIONS[this.speedIndex],
+      workingMaze: this.workingMaze,
+      startIndex: this.session.startIndex,
+      exitIndex: this.session.exitIndex,
+      shortestPathLength: this.session.shortestPathLength,
+      carveCursor: this.carveCursor,
+      carveTotal: this.session.carveEvents.length,
+      carveHeadCell: this.carveHeadCell,
+      trackA: this.trackA,
+      trackB: this.trackB,
+      solveProgress,
+      solveStepCurrent,
+      solveStepTotal,
+    };
+  }
+
+  destroy(): void {
+    this.stopLoop();
+  }
+
+  private createTrack(slot: 'A' | 'B', output: SolverRunOutput): MouseTrackState {
+    const total = this.session.finalMaze.width * this.session.finalMaze.height;
+    const parents = new Int32Array(total);
+    parents.fill(-1);
+
+    return {
+      slot,
+      solverId: output.solverId,
+      solverName: output.solverName,
+      events: output.events,
+      cursor: 0,
+      currentCell: this.session.startIndex,
+      prevCell: this.session.startIndex,
+      facing: E,
+      explored: new Uint8Array(total),
+      frontier: new Uint8Array(total),
+      parents,
+      activeTrail: [this.session.startIndex],
+      lastLogits: null,
+      modelMeta: output.modelMeta,
+      completed: false,
+      solved: false,
+      finalMetrics: { ...output.metrics },
+      liveMetrics: {
+        solved: false,
+        stepsTaken: 0,
+        cellsExplored: 0,
+        backtrackCount: 0,
+        shortestPathLength: this.session.shortestPathLength,
+        optimalPathRatio: 1,
+        solveTimeMs: output.metrics.solveTimeMs,
+      },
+    };
+  }
+
+  private resetTrackInPlace(track: MouseTrackState): void {
+    track.cursor = 0;
+    track.currentCell = this.session.startIndex;
+    track.prevCell = this.session.startIndex;
+    track.facing = E;
+    track.explored.fill(0);
+    track.frontier.fill(0);
+    track.parents.fill(-1);
+    track.activeTrail = [this.session.startIndex];
+    track.lastLogits = null;
+    track.completed = false;
+    track.solved = false;
+    track.liveMetrics = {
+      solved: false,
+      stepsTaken: 0,
+      cellsExplored: 0,
+      backtrackCount: 0,
+      shortestPathLength: this.session.shortestPathLength,
+      optimalPathRatio: 1,
+      solveTimeMs: track.finalMetrics.solveTimeMs,
+    };
+  }
+
+  private resetSolverTracks(): void {
+    this.resetTrackInPlace(this.trackA);
+    if (this.trackB) {
+      this.resetTrackInPlace(this.trackB);
+    }
+  }
+
+  private startLoop(): void {
+    if (this.rafId !== null) return;
+    this.lastFrameTime = performance.now();
+    const tick = (now: number) => {
+      if (!this.isPlaying) {
+        this.rafId = null;
+        return;
+      }
+
+      const dtSeconds = Math.min(0.1, Math.max(0, (now - this.lastFrameTime) / 1000));
+      this.lastFrameTime = now;
+
+      const speed = SPEED_OPTIONS[this.speedIndex];
+      if (speed.isInstant) {
+        this.skipToEnd();
+        return;
+      }
+
+      // Scale carving slightly faster than solving on huge grids so animated carving stays snappy
+      const rateMultiplier = this.phase === 'carving' ? 2.2 : 1.0;
+      this.accumulator += dtSeconds * speed.eventsPerSecond * rateMultiplier;
+      const steps = Math.floor(this.accumulator);
+
+      if (steps > 0) {
+        this.accumulator -= steps;
+        if (this.phase === 'carving') {
+          this.advanceCarve(steps);
+        } else if (this.phase === 'solving') {
+          this.advanceSolvers(steps);
+          if (this.areAllTracksComplete()) {
+            this.phase = 'finished';
+            this.isPlaying = false;
+            this.rafId = null;
+            this.emitUpdate();
+            return;
+          }
+        }
+        this.emitUpdate();
+      }
+
+      if (this.isPlaying) {
+        this.rafId = requestAnimationFrame(tick);
+      } else {
+        this.rafId = null;
+      }
+    };
+
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  private stopLoop(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
+  private stepCarveOnce(): void {
+    const events = this.session.carveEvents;
+    const carvedPairs: Array<[number, number]> = [];
+
+    while (this.carveCursor < events.length) {
+      const ev = events[this.carveCursor++];
+      if (ev.type === 'visit') {
+        this.carveHeadCell = ev.cell;
+      } else if (ev.type === 'carve') {
+        carveBetween(this.workingMaze, ev.from, ev.to);
+        carvedPairs.push([ev.from, ev.to]);
+        this.carveHeadCell = ev.to;
+        break;
+      } else if (ev.type === 'backtrack') {
+        this.carveHeadCell = ev.to;
+        break;
+      } else if (ev.type === 'complete') {
+        this.carveHeadCell = -1;
+        this.phase = 'ready';
+        break;
+      }
+    }
+
+    if (carvedPairs.length > 0) {
+      this.callbacks.onMazeCarveBatch?.(this.workingMaze, carvedPairs);
+    }
+    if (this.carveCursor >= events.length) {
+      this.carveHeadCell = -1;
+      this.phase = 'ready';
+    }
+  }
+
+  private advanceCarve(eventBudget: number): void {
+    const events = this.session.carveEvents;
+    const carvedPairs: Array<[number, number]> = [];
+    let processed = 0;
+
+    while (this.carveCursor < events.length && processed < eventBudget) {
+      const ev = events[this.carveCursor++];
+      processed++;
+      if (ev.type === 'visit') {
+        this.carveHeadCell = ev.cell;
+      } else if (ev.type === 'carve') {
+        carveBetween(this.workingMaze, ev.from, ev.to);
+        carvedPairs.push([ev.from, ev.to]);
+        this.carveHeadCell = ev.to;
+      } else if (ev.type === 'backtrack') {
+        this.carveHeadCell = ev.to;
+      } else if (ev.type === 'complete') {
+        this.carveHeadCell = -1;
+      }
+    }
+
+    if (carvedPairs.length > 0) {
+      this.callbacks.onMazeCarveBatch?.(this.workingMaze, carvedPairs);
+    }
+
+    if (this.carveCursor >= events.length) {
+      this.carveHeadCell = -1;
+      this.phase = 'ready';
+      this.isPlaying = false;
+    }
+  }
+
+  private advanceSolvers(stepBudget: number): void {
+    this.advanceSingleTrack(this.trackA, stepBudget);
+    if (this.trackB) {
+      this.advanceSingleTrack(this.trackB, stepBudget);
+    }
+  }
+
+  private advanceSingleTrack(track: MouseTrackState, stepBudget: number): void {
+    if (track.completed) return;
+
+    const { events } = track;
+    const width = this.session.finalMaze.width;
+    let count = 0;
+
+    while (track.cursor < events.length && count < stepBudget) {
+      const ev = events[track.cursor++];
+      count++;
+
+      switch (ev.type) {
+        case 'explore': {
+          const isNew = track.explored[ev.cell] === 0;
+          track.explored[ev.cell] = 1;
+          track.frontier[ev.cell] = 0;
+          if (ev.parent >= 0) {
+            track.parents[ev.cell] = ev.parent;
+          }
+          for (let i = 0; i < ev.frontierAdded.length; i++) {
+            const f = ev.frontierAdded[i];
+            if (track.explored[f] === 0) {
+              track.frontier[f] = 1;
+            }
+          }
+
+          if (isNew) {
+            track.liveMetrics.cellsExplored++;
+          }
+
+          if (ev.parent >= 0) {
+            if (ev.branched) {
+              track.liveMetrics.backtrackCount++;
+              track.liveMetrics.stepsTaken += 2;
+            } else {
+              track.liveMetrics.stepsTaken += 1;
+            }
+            const dir = directionBetween(width, ev.parent, ev.cell);
+            if (dir !== null) {
+              track.facing = dir;
+            }
+          }
+
+          if (ev.logits) {
+            track.lastLogits = ev.logits;
+          }
+
+          track.prevCell = track.currentCell;
+          track.currentCell = ev.cell;
+          break;
+        }
+
+        case 'move': {
+          const alreadyVisited = track.explored[ev.to] === 1;
+          if (track.explored[ev.from] === 0) {
+            track.explored[ev.from] = 1;
+            track.frontier[ev.from] = 0;
+            track.liveMetrics.cellsExplored++;
+          }
+          track.explored[ev.to] = 1;
+          track.frontier[ev.to] = 0;
+          track.liveMetrics.stepsTaken++;
+
+          // Highlight sensed open unvisited neighbors as local AI frontier
+          const sensed = getAccessibleNeighbors(this.session.finalMaze, ev.to);
+          for (let i = 0; i < sensed.length; i++) {
+            const nb = sensed[i];
+            if (track.explored[nb] === 0) {
+              track.frontier[nb] = 1;
+            }
+          }
+
+          if (ev.backtrack || alreadyVisited) {
+            track.liveMetrics.backtrackCount++;
+          } else {
+            track.liveMetrics.cellsExplored++;
+            if (track.parents[ev.to] === -1 && ev.to !== this.session.startIndex) {
+              track.parents[ev.to] = ev.from;
+            }
+          }
+
+          if (ev.logits) {
+            track.lastLogits = ev.logits;
+          }
+
+          const dir = directionBetween(width, ev.from, ev.to);
+          if (dir !== null) {
+            track.facing = dir;
+          }
+          track.prevCell = ev.from;
+          track.currentCell = ev.to;
+          break;
+        }
+
+        case 'backtrack': {
+          track.liveMetrics.backtrackCount++;
+          track.liveMetrics.stepsTaken++;
+          const dir = directionBetween(width, ev.from, ev.to);
+          if (dir !== null) {
+            track.facing = dir;
+          }
+          track.prevCell = ev.from;
+          track.currentCell = ev.to;
+          break;
+        }
+
+        case 'complete': {
+          track.completed = true;
+          track.solved = ev.solved;
+          if (ev.path.length > 0) {
+            track.activeTrail = ev.path;
+            track.currentCell = ev.path[ev.path.length - 1];
+            if (ev.path.length >= 2) {
+              const dir = directionBetween(width, ev.path[ev.path.length - 2], ev.path[ev.path.length - 1]);
+              if (dir !== null) track.facing = dir;
+            }
+          } else {
+            const partial = reconstructPath(track.parents, this.session.startIndex, track.currentCell);
+            track.activeTrail = partial.length > 0 ? partial : [track.currentCell];
+          }
+          // Synchronize final exact metrics on completion
+          track.liveMetrics = { ...track.finalMetrics };
+          break;
+        }
+      }
+    }
+
+    if (!track.completed) {
+      if (track.cursor >= events.length) {
+        track.completed = true;
+        track.liveMetrics = { ...track.finalMetrics };
+      } else {
+        track.activeTrail = reconstructPath(track.parents, this.session.startIndex, track.currentCell);
+        if (track.activeTrail.length === 0) {
+          track.activeTrail = [track.currentCell];
+        }
+        const steps = track.liveMetrics.stepsTaken;
+        const distAtCurr = this.session.distancesFromStart[track.currentCell];
+        track.liveMetrics.optimalPathRatio =
+          steps <= 0 ? 1 : distAtCurr >= 0 ? Math.min(1, distAtCurr / steps) : 0;
+      }
+    }
+  }
+
+  private areAllTracksComplete(): boolean {
+    if (!this.trackA.completed) return false;
+    if (this.trackB && !this.trackB.completed) return false;
+    return true;
+  }
+
+  private emitUpdate(): void {
+    this.callbacks.onUpdate?.(this.getSnapshot());
+  }
+}

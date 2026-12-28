@@ -1,0 +1,20 @@
+{
+  "name": "mauze",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Mauze — Web-based maze generation and pathfinding comparison sandbox",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.4",
+    "tailwindcss": "^4.1.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.2",
+    "vitest": "^3.1.2"
+  }
+}
