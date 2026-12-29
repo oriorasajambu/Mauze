@@ -1,4 +1,4 @@
-import type { CarveEvent, SolveEvent } from '../core/events';
+import type { CarveEvent, MoveLeg, SolveEvent } from '../core/events';
 import {
   ALL_WALLS,
   type DirectionBit,
@@ -52,6 +52,9 @@ export interface MouseTrackState {
   /** 1 for every cell the mouse has seen so far. Only for drawing: a solver never gets it. */
   readonly seen: Uint8Array;
   parents: Int32Array;
+  /** What a mouse that searches first is doing now. Null for every other mouse. */
+  leg: MoveLeg | null;
+  /** The way from Start to the mouse. On the fast run it holds only that run, not the search before it. */
   activeTrail: number[];
   lastLogits: [number, number, number, number] | null;
   /** The last move was the only one the AI mouse's map allowed, so there are no logits for it */
@@ -417,6 +420,7 @@ export class Runner {
       viewSize: viewSizeOf(output),
       seen: new Uint8Array(total),
       parents,
+      leg: output.metrics.legSteps ? 'explore' : null,
       activeTrail: [this.session.startIndex],
       lastLogits: null,
       onlyWayLeft: false,
@@ -424,18 +428,24 @@ export class Runner {
       completed: false,
       solved: false,
       finalMetrics: { ...output.metrics },
-      liveMetrics: {
-        solved: false,
-        stepsTaken: 0,
-        cellsExplored: 0,
-        backtrackCount: 0,
-        shortestPathLength: this.session.shortestPathLength,
-        optimalPathRatio: 1,
-        solveTimeMs: output.metrics.solveTimeMs,
-      },
+      liveMetrics: this.createLiveMetrics(output.metrics),
     };
     this.lookAround(track);
     return track;
+  }
+
+  /** What the stats show before the first step */
+  private createLiveMetrics({ solveTimeMs, legSteps }: SolverMetrics): SolverMetrics {
+    return {
+      solved: false,
+      stepsTaken: 0,
+      cellsExplored: 0,
+      backtrackCount: 0,
+      shortestPathLength: this.session.shortestPathLength,
+      optimalPathRatio: 1,
+      solveTimeMs,
+      ...(legSteps ? { legSteps: { explore: 0, return: 0, run: 0 } } : {}),
+    };
   }
 
   /** Mark what the mouse sees from where it is now. */
@@ -451,20 +461,13 @@ export class Runner {
     track.explored.fill(0);
     track.frontier.fill(0);
     track.parents.fill(-1);
+    track.leg = track.finalMetrics.legSteps ? 'explore' : null;
     track.activeTrail = [this.session.startIndex];
     track.lastLogits = null;
     track.onlyWayLeft = false;
     track.completed = false;
     track.solved = false;
-    track.liveMetrics = {
-      solved: false,
-      stepsTaken: 0,
-      cellsExplored: 0,
-      backtrackCount: 0,
-      shortestPathLength: this.session.shortestPathLength,
-      optimalPathRatio: 1,
-      solveTimeMs: track.finalMetrics.solveTimeMs,
-    };
+    track.liveMetrics = this.createLiveMetrics(track.finalMetrics);
     track.seen.fill(0);
     this.lookAround(track);
   }
@@ -686,7 +689,16 @@ export class Runner {
           }
 
           track.lastLogits = ev.logits ?? null;
-          track.onlyWayLeft = !ev.logits;
+          track.onlyWayLeft = !ev.logits && !ev.leg;
+
+          if (ev.leg) {
+            if (ev.leg === 'run') {
+              if (track.leg !== 'run') track.activeTrail = [ev.from];
+              track.activeTrail.push(ev.to);
+            }
+            track.leg = ev.leg;
+            if (track.liveMetrics.legSteps) track.liveMetrics.legSteps[ev.leg]++;
+          }
 
           const dir = directionBetween(width, ev.from, ev.to);
           if (dir !== null) {
@@ -736,9 +748,11 @@ export class Runner {
         track.completed = true;
         track.liveMetrics = { ...track.finalMetrics };
       } else {
-        track.activeTrail = reconstructPath(track.parents, this.session.startIndex, track.currentCell);
-        if (track.activeTrail.length === 0) {
-          track.activeTrail = [track.currentCell];
+        if (track.leg !== 'run') {
+          track.activeTrail = reconstructPath(track.parents, this.session.startIndex, track.currentCell);
+          if (track.activeTrail.length === 0) {
+            track.activeTrail = [track.currentCell];
+          }
         }
         const steps = track.liveMetrics.stepsTaken;
         const distAtCurr = this.session.distancesFromStart[track.currentCell];

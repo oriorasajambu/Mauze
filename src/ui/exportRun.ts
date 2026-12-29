@@ -10,8 +10,12 @@ import {
 import { ROUTE_COUNTS } from '../core/routes';
 import type { SolverMetrics, SolverRunOutput } from '../core/solvers/registry';
 
-/** Version 2 added `routeLengths`. Files of version 1 can still be read, and always have one route. */
-export const RUN_SCHEMA_VERSION = 2 as const;
+/**
+ * Version 2 added `routeLengths`, and a file of version 1 always has one route. Version 3 added what a mouse that
+ * searches first and then runs records: the `leg` of each move and the `legSteps` metric. Older files can still be read.
+ */
+export const RUN_SCHEMA_VERSION = 3 as const;
+const READABLE_VERSIONS: readonly unknown[] = [1, 2, RUN_SCHEMA_VERSION];
 
 export interface CellCoordRecord {
   index: number;
@@ -164,6 +168,15 @@ function fromSolverBundle(bundle: ExportedSolverBundle, label: string): SolverRu
       shortestPathLength: Number(m.shortestPathLength) || 0,
       optimalPathRatio: Number(m.optimalPathRatio) || 0,
       solveTimeMs: Number(m.solveTimeMs) || 0,
+      ...(m.legSteps
+        ? {
+            legSteps: {
+              explore: Number(m.legSteps.explore) || 0,
+              return: Number(m.legSteps.return) || 0,
+              run: Number(m.legSteps.run) || 0,
+            },
+          }
+        : {}),
     },
     ...(bundle.modelMeta ? { modelMeta: bundle.modelMeta } : {}),
   };
@@ -246,7 +259,7 @@ export function parseDebugRunJson(jsonText: string): ImportedDebugSession {
   }
 
   const doc = parsed as Omit<Partial<ExportedDebugRun>, 'schemaVersion'> & { schemaVersion?: unknown };
-  if (doc.schemaVersion !== 1 && doc.schemaVersion !== RUN_SCHEMA_VERSION) {
+  if (!READABLE_VERSIONS.includes(doc.schemaVersion)) {
     throw new Error(
       `Unsupported schemaVersion "${String(doc.schemaVersion)}" (expected 1 to ${RUN_SCHEMA_VERSION}).`,
     );
