@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildCypherModel } from '../scripts/cypherModel';
 import { E, carveWall, createMazeGrid } from '../src/core/maze';
 import { createRng } from '../src/core/rng';
 import { bfsSolver } from '../src/core/solvers/bfs';
@@ -48,6 +49,12 @@ function recordedRun(): string {
       solverB: null,
     }),
   );
+}
+
+function chooseFile(selector: string, file: File): void {
+  const input = $<HTMLInputElement>(selector);
+  Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  input.dispatchEvent(new Event('change'));
 }
 
 /** Start the real app on an empty page, with a fetch the test settles by hand. */
@@ -157,10 +164,7 @@ describe('Picking Mauze AI in the app', () => {
 
   it('replays an imported run at once, even while the model is still downloading', async () => {
     const requests = await openApp('#seed=busy&size=small&solverA=mauze-ai&solverB=none');
-    const input = $<HTMLInputElement>('#mz-import-input');
-    const file = new File([recordedRun()], 'run.json', { type: 'application/json' });
-    Object.defineProperty(input, 'files', { value: [file], configurable: true });
-    input.dispatchEvent(new Event('change'));
+    chooseFile('#mz-import-input', new File([recordedRun()], 'run.json', { type: 'application/json' }));
 
     await vi.waitFor(() => expect($('#mz-toast').textContent).toContain('Imported "run.json"'));
     expect(loadingRow().classList.contains('hidden')).toBe(true);
@@ -170,6 +174,29 @@ describe('Picking Mauze AI in the app', () => {
     $('#mz-skip-end').click();
     expect(statusA()).toBe('Solved');
     expect($('#mz-col-a').textContent).toBe('BFS');
+  });
+
+  it('says so in the logits panel when the map of an uploaded model left a single way', async () => {
+    await openApp('#seed=panel&size=small&solverA=astar&solverB=none');
+    const panel = $('#mz-logits-panel');
+    const scores = () => $('#mz-logits-val-a').textContent;
+
+    chooseFile('#mz-safetensors-input', new File([new Uint8Array(buildCypherModel())], 'mine.safetensors'));
+    await vi.waitFor(() => expect($('#mz-col-a').textContent).toBe('AI · mine'));
+    expect(panel.classList.contains('hidden')).toBe(true);
+
+    $('#mz-step-forward').click(); // the start
+    const shown = new Set<string>();
+    while ($('#mz-m-status-a').textContent !== 'Solved') {
+      $('#mz-step-forward').click();
+      expect(panel.classList.contains('hidden')).toBe(false);
+      shown.add(scores()!);
+    }
+    expect(shown).toContain('Only one way left');
+    expect([...shown].some((text) => /^N:-?\d+\.\d\d E:/.test(text))).toBe(true);
+
+    pick('#mz-solver-a', 'bfs');
+    expect(panel.classList.contains('hidden')).toBe(true);
   });
 
   it('falls back to A* with a clear message when the download fails, and can retry', async () => {
