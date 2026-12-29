@@ -50,7 +50,9 @@ throws until `load()` has finished. `main.ts` handles the wait in `loadSelectedS
 - **Wall bits are N=1, E=2, S=4, W=8**, one byte per cell, row by row. A set bit is a wall. A wall belongs to
   two cells, so change it only with `carveWall` or `carveBetween`. Exported runs store these bytes as they are.
 - **`mauze-ai-v1` is frozen.** People train models against the 257 inputs and the N, E, S, W output order in
-  `src/core/ai/contract.ts`. Any change to what a value means needs a new contract version, not an edit. The
+  `src/core/ai/contract.ts`. Any change to what a value means needs a new contract version, not an edit.
+  `mauze-ai-v2` is the same with an 11×11 window, so 617 inputs. `tests/v1Runs.test.ts` proves that v1 models
+  still play exactly as before: never re-record its fixture. The
   README and the contract window in `controls.ts` describe it too, and `training/mauze_env.py` copies it.
 - **The Python engine copy must match the TypeScript one.** After changing the generator, exit picker, `Rng` or
   observation, run `npm run fixtures` and `pytest training`, then retrain. After editing `mauze_env.py`, delete

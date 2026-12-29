@@ -1,10 +1,4 @@
-import {
-  ACTION_DIM,
-  MAUZE_AI_CONTRACT_VERSION,
-  OBS_HEADER_DIM,
-  OBS_PATCH_CELLS,
-  OBS_TOTAL_DIM,
-} from './contract';
+import { ACTION_DIM, MAUZE_AI_V1, OBS_HEADER_DIM } from './contract';
 import { serializeSafetensors } from './safetensors';
 
 export const SAMPLE_MODEL_FILENAME = 'mauze-demo-navigator-v1.safetensors';
@@ -15,8 +9,9 @@ export const SAMPLE_MODEL_FILENAME = 'mauze-demo-navigator-v1.safetensors';
  * download, inspect, or drag-and-drop test a strong SafeTensors policy in-browser.
  */
 export function buildSampleSafetensorsBytes(): Uint8Array {
+  const { version, patchCells, observationDim } = MAUZE_AI_V1;
   const hiddenDim = 64;
-  const w0 = new Float32Array(hiddenDim * OBS_TOTAL_DIM);
+  const w0 = new Float32Array(hiddenDim * observationDim);
   const b0 = new Float32Array(hiddenDim);
   const w1 = new Float32Array(ACTION_DIM * hiddenDim);
   const b1 = new Float32Array(ACTION_DIM);
@@ -31,10 +26,10 @@ export function buildSampleSafetensorsBytes(): Uint8Array {
     3 * 7 + 2, // West neighbor  (row=3, col=2)
   ];
 
-  const visitPlaneBase = OBS_HEADER_DIM + 4 * OBS_PATCH_CELLS;
+  const visitPlaneBase = OBS_HEADER_DIM + 4 * patchCells;
 
   const setW0 = (h: number, inp: number, val: number) => {
-    w0[h * OBS_TOTAL_DIM + inp] = val;
+    w0[h * observationDim + inp] = val;
   };
   const setW1 = (act: number, h: number, val: number) => {
     w1[act * hiddenDim + h] = val;
@@ -63,7 +58,7 @@ export function buildSampleSafetensorsBytes(): Uint8Array {
     const uCheckedLeaf = 8 + d;
     b0[uCheckedLeaf] = -3.5;
     for (let plane = 0; plane < 4; plane++) {
-      setW0(uCheckedLeaf, OBS_HEADER_DIM + plane * OBS_PATCH_CELLS + cellOffset, 1.0);
+      setW0(uCheckedLeaf, OBS_HEADER_DIM + plane * patchCells + cellOffset, 1.0);
     }
     setW0(uCheckedLeaf, nbVisitIdx, 4.0);
     setW1(d, uCheckedLeaf, -8.0); // Marks checked 1-cell leaves as exhausted (-4.0 extra, total -7.5)
@@ -73,7 +68,7 @@ export function buildSampleSafetensorsBytes(): Uint8Array {
     const uOpenContinuation = 12 + d;
     b0[uOpenContinuation] = 2.5;
     for (let plane = 0; plane < 4; plane++) {
-      setW0(uOpenContinuation, OBS_HEADER_DIM + plane * OBS_PATCH_CELLS + cellOffset, -1.0);
+      setW0(uOpenContinuation, OBS_HEADER_DIM + plane * patchCells + cellOffset, -1.0);
     }
     setW0(uOpenContinuation, nbVisitIdx, -4.0);
     setW1(d, uOpenContinuation, 0.35);
@@ -105,13 +100,13 @@ export function buildSampleSafetensorsBytes(): Uint8Array {
 
   return serializeSafetensors(
     [
-      { name: 'layers.0.weight', dtype: 'F32', shape: [hiddenDim, OBS_TOTAL_DIM], data: w0 },
+      { name: 'layers.0.weight', dtype: 'F32', shape: [hiddenDim, observationDim], data: w0 },
       { name: 'layers.0.bias', dtype: 'F32', shape: [hiddenDim], data: b0 },
       { name: 'layers.2.weight', dtype: 'F32', shape: [ACTION_DIM, hiddenDim], data: w1 },
       { name: 'layers.2.bias', dtype: 'F32', shape: [ACTION_DIM], data: b1 },
     ],
     {
-      contract: MAUZE_AI_CONTRACT_VERSION,
+      contract: version,
       activation: 'relu',
       description: 'Mauze v2 reference starter MLP policy (257 -> 64 -> 4)',
     },

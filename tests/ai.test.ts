@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   ACTION_DIM,
-  MAUZE_AI_CONTRACT_VERSION,
+  MAUZE_AI_V1,
+  MAUZE_AI_V2,
+  MODEL_CONTRACTS,
+  type ModelContract,
   OBS_HEADER_DIM,
   OBS_PATCH_CHANNELS,
-  OBS_TOTAL_DIM,
-  OBS_WINDOW_SIZE,
   encodeMauzeObservation,
   selectMaskedAction,
 } from '../src/core/ai/contract';
@@ -26,6 +27,8 @@ import { createSafetensorsSolverPlugin } from '../src/core/solvers/safetensorsSo
 import { Runner } from '../src/engine/runner';
 import { createDebugRunExport, parseDebugRunJson, serializeDebugRun } from '../src/ui/exportRun';
 
+const { observationDim, windowSize } = MAUZE_AI_V1;
+
 describe('SafeTensors binary parser & dtype decoders (F32, F16, I8)', () => {
   it('round-trips F32, F16, and quantized I8 tensors with __metadata__', () => {
     expect(float16ToFloat32(float32ToFloat16Bits(0))).toBe(0);
@@ -39,7 +42,7 @@ describe('SafeTensors binary parser & dtype decoders (F32, F16, I8)', () => {
         { name: 'c.weight', dtype: 'I8', shape: [4], data: [-100, -10, 10, 100] },
       ],
       {
-        contract: MAUZE_AI_CONTRACT_VERSION,
+        contract: MAUZE_AI_V1.version,
         'c.weight.scale': '0.01',
       },
     );
@@ -50,7 +53,7 @@ describe('SafeTensors binary parser & dtype decoders (F32, F16, I8)', () => {
     const unalignedView = padded.subarray(3);
 
     const parsed = parseSafetensors(unalignedView, 'dtypes_test.safetensors');
-    expect(parsed.metadata.contract).toBe(MAUZE_AI_CONTRACT_VERSION);
+    expect(parsed.metadata.contract).toBe(MAUZE_AI_V1.version);
     expect(parsed.totalParameters).toBe(6 + 4 + 4);
 
     const a = parsed.tensors.get('a.weight')!;
@@ -89,15 +92,10 @@ describe('mauze-ai-v1 Observation/Action Contract & Model Compiler', () => {
     const visits = new Uint16Array(25);
     visits[curr] = 1;
 
-    const obs = encodeMauzeObservation({
-      maze: grid,
-      currentCell: curr,
-      prevCell: -1,
-      exitCell: exit,
-      visitCounts: visits,
-    });
+    const state = { maze: grid, currentCell: curr, prevCell: -1, exitCell: exit, visitCounts: visits };
+    const obs = encodeMauzeObservation(state, MAUZE_AI_V1);
 
-    expect(obs.length).toBe(OBS_TOTAL_DIM);
+    expect(obs.length).toBe(observationDim);
     expect(obs[0]).toBe(1); // N wall present
     expect(obs[1]).toBe(0); // E passage open!
     expect(obs[2]).toBe(1); // S wall present
@@ -123,12 +121,12 @@ describe('mauze-ai-v1 Observation/Action Contract & Model Compiler', () => {
       { name: 'layers.1.weight', shape: [4, 32], data: new Float32Array(4 * 32) },
     ]);
     expect(() => compileMauzeAiModel(parseSafetensors(badInput, 'bad_in.safetensors'))).toThrow(
-      new RegExp(`expects 64 features.*${OBS_TOTAL_DIM}`),
+      new RegExp(`expects 64 features.*${observationDim}`),
     );
 
     // 2. Broken hidden dimension chain
     const badHidden = serializeSafetensors([
-      { name: 'layers.0.weight', shape: [32, OBS_TOTAL_DIM], data: new Float32Array(32 * OBS_TOTAL_DIM) },
+      { name: 'layers.0.weight', shape: [32, observationDim], data: new Float32Array(32 * observationDim) },
       { name: 'layers.1.weight', shape: [4, 16], data: new Float32Array(4 * 16) },
     ]);
     expect(() => compileMauzeAiModel(parseSafetensors(badHidden, 'bad_hidden.safetensors'))).toThrow(
@@ -137,7 +135,7 @@ describe('mauze-ai-v1 Observation/Action Contract & Model Compiler', () => {
 
     // 3. Wrong action head dimension (5 instead of 4)
     const badAction = serializeSafetensors([
-      { name: 'layers.0.weight', shape: [16, OBS_TOTAL_DIM], data: new Float32Array(16 * OBS_TOTAL_DIM) },
+      { name: 'layers.0.weight', shape: [16, observationDim], data: new Float32Array(16 * observationDim) },
       { name: 'layers.1.weight', shape: [5, 16], data: new Float32Array(5 * 16) },
     ]);
     expect(() => compileMauzeAiModel(parseSafetensors(badAction, 'bad_out.safetensors'))).toThrow(
@@ -147,7 +145,7 @@ describe('mauze-ai-v1 Observation/Action Contract & Model Compiler', () => {
 
   it('compiles Conv2d + MLP and PPO Actor-Critic (with value_head) models cleanly', () => {
     const convChannels = 8;
-    const flatDim = convChannels * OBS_WINDOW_SIZE * OBS_WINDOW_SIZE + OBS_HEADER_DIM;
+    const flatDim = convChannels * windowSize * windowSize + OBS_HEADER_DIM;
     const cnnBytes = serializeSafetensors(
       [
         {
@@ -176,26 +174,112 @@ describe('mauze-ai-v1 Observation/Action Contract & Model Compiler', () => {
           data: new Float32Array(24).fill(0.01),
         },
       ],
-      { contract: MAUZE_AI_CONTRACT_VERSION, activation: 'gelu' },
+      { contract: MAUZE_AI_V1.version, activation: 'gelu' },
     );
 
     const compiled = compileMauzeAiModel(parseSafetensors(cnnBytes, 'ppo_cnn.safetensors'));
     expect(compiled.metadata.architecture).toContain('Conv(5→8,3×3)');
     expect(compiled.metadata.ignoredAuxiliaryTensors).toEqual(['value_head.weight']);
 
-    const logits = compiled.forward(new Float32Array(OBS_TOTAL_DIM));
+    const logits = compiled.forward(new Float32Array(observationDim));
     expect(logits.length).toBe(4);
+  });
+});
+
+describe('Choosing a contract', () => {
+  const build = (inputs: number, metadata?: Record<string, string>) =>
+    parseSafetensors(
+      serializeSafetensors(
+        [
+          { name: 'fc1.weight', shape: [8, inputs], data: new Float32Array(8 * inputs) },
+          { name: 'fc2.weight', shape: [4, 8], data: new Float32Array(4 * 8) },
+        ],
+        metadata,
+      ),
+    );
+
+  it('keeps mauze-ai-v1 at 7×7 and gives mauze-ai-v2 a wider window with the same layout', () => {
+    expect(MAUZE_AI_V1).toEqual({ version: 'mauze-ai-v1', windowSize: 7, patchCells: 49, observationDim: 257 });
+    expect(MAUZE_AI_V2).toEqual({ version: 'mauze-ai-v2', windowSize: 11, patchCells: 121, observationDim: 617 });
+  });
+
+  it('shows the same middle in both windows', () => {
+    const rng = createRng('contracts');
+    const { maze } = generatorRegistry.get('recursive-dfs').generate({ width: 15, height: 15, rng });
+    const visitCounts = Uint16Array.from({ length: 225 }, () => rng.nextInt(7));
+    const cellOf = (contract: ModelContract, plane: number, dx: number, dy: number) => {
+      const middle = (contract.windowSize - 1) / 2;
+      return OBS_HEADER_DIM + plane * contract.patchCells + (middle + dy) * contract.windowSize + middle + dx;
+    };
+
+    for (const currentCell of [0, 14, 112, 224]) {
+      const state = { maze, currentCell, prevCell: -1, exitCell: 60, visitCounts };
+      const narrow = encodeMauzeObservation(state, MAUZE_AI_V1);
+      const wide = encodeMauzeObservation(state, MAUZE_AI_V2);
+      expect(wide.length).toBe(MAUZE_AI_V2.observationDim);
+      expect(wide.slice(0, OBS_HEADER_DIM)).toEqual(narrow.slice(0, OBS_HEADER_DIM));
+      for (let plane = 0; plane < OBS_PATCH_CHANNELS; plane++) {
+        for (let dy = -3; dy <= 3; dy++) {
+          for (let dx = -3; dx <= 3; dx++) {
+            expect(wide[cellOf(MAUZE_AI_V2, plane, dx, dy)]).toBe(narrow[cellOf(MAUZE_AI_V1, plane, dx, dy)]);
+          }
+        }
+      }
+    }
+  });
+
+  it('takes the contract from the metadata, and v1 when none is named', () => {
+    for (const contract of MODEL_CONTRACTS) {
+      const model = compileMauzeAiModel(build(contract.observationDim, { contract: contract.version }));
+      expect(model.contract).toBe(contract);
+      expect(model.metadata.contractVersion).toBe(contract.version);
+    }
+    expect(compileMauzeAiModel(build(MAUZE_AI_V1.observationDim)).contract).toBe(MAUZE_AI_V1);
+    expect(() => compileMauzeAiModel(build(257, { contract: 'mauze-ai-v9' }))).toThrow(
+      /Unsupported model contract "mauze-ai-v9".*"mauze-ai-v1" or "mauze-ai-v2"/,
+    );
+  });
+
+  it('names the tensor and the contract when a shape is wrong', () => {
+    expect(() => compileMauzeAiModel(build(257, { contract: 'mauze-ai-v2' }))).toThrow(
+      /"fc1\.weight" expects 257 features.*mauze-ai-v2 provides 617.*would fit mauze-ai-v1/,
+    );
+    expect(() => compileMauzeAiModel(build(617))).toThrow(
+      /"fc1\.weight" expects 617 features.*mauze-ai-v1 provides 257.*would fit mauze-ai-v2/,
+    );
+    const badHead = serializeSafetensors(
+      [{ name: 'fc1.weight', shape: [5, 617], data: new Float32Array(5 * 617) }],
+      { contract: 'mauze-ai-v2' },
+    );
+    expect(() => compileMauzeAiModel(parseSafetensors(badHead))).toThrow(/"fc1\.weight".*mauze-ai-v2/);
+  });
+
+  it('runs a convolutional mauze-ai-v2 model through the solver', () => {
+    const flat = 2 * MAUZE_AI_V2.patchCells + OBS_HEADER_DIM;
+    const bytes = serializeSafetensors(
+      [
+        { name: 'conv1.weight', shape: [2, OBS_PATCH_CHANNELS, 3, 3], data: new Float32Array(90).fill(0.1) },
+        { name: 'policy_head.weight', shape: [4, flat], data: new Float32Array(4 * flat).fill(0.01) },
+      ],
+      { contract: 'mauze-ai-v2' },
+    );
+    const solver = createSafetensorsSolverPlugin(compileMauzeAiModel(parseSafetensors(bytes)), { solverId: 'v2' });
+    const rng = createRng('v2-conv');
+    const { maze } = generatorRegistry.get('recursive-dfs').generate({ width: 15, height: 15, rng });
+    const run = solver.solve({ maze, start: 0, exit: 224, shortestPathLength: 1, rng });
+    expect(run.metrics.stepsTaken).toBeGreaterThan(0);
+    expect(run.modelMeta?.contractVersion).toBe('mauze-ai-v2');
   });
 });
 
 describe('AI vs. Default Solver Arena, Guardrails & JSON Debug Export', () => {
   it('halts oscillating models via loop detection instead of wandering infinitely', () => {
     // Zero-weight model with static North/South bias -> bounces between 2 cells
-    const w0 = new Float32Array(8 * OBS_TOTAL_DIM);
+    const w0 = new Float32Array(8 * observationDim);
     const w1 = new Float32Array(4 * 8);
     const b1 = new Float32Array([10, -10, 9, -10]); // Always prefers N then S, ignoring visit counts
     const loopingBytes = serializeSafetensors([
-      { name: 'fc1.weight', shape: [8, OBS_TOTAL_DIM], data: w0 },
+      { name: 'fc1.weight', shape: [8, observationDim], data: w0 },
       { name: 'fc2.weight', shape: [4, 8], data: w1 },
       { name: 'fc2.bias', shape: [4], data: b1 },
     ]);

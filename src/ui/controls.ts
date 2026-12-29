@@ -1,3 +1,4 @@
+import { MAUZE_AI_V1, MAUZE_AI_V2 } from '../core/ai/contract';
 import type { AiModelMetadata } from '../core/ai/inference';
 import type { MazeGeneratorPlugin } from '../core/generators/registry';
 import { MAZE_SIZE_PRESETS, type MazeSizeKey } from '../core/maze';
@@ -264,7 +265,7 @@ export class Controls {
                 <h2 class="text-xs font-semibold uppercase tracking-wider text-violet-200">Bring Your Own AI</h2>
               </div>
               <button id="mz-open-spec-card" type="button" class="text-[11px] font-mono text-violet-300 hover:text-violet-200 underline underline-offset-2 cursor-pointer">
-                mauze-ai-v1 spec
+                AI contract
               </button>
             </div>
 
@@ -287,7 +288,7 @@ export class Controls {
               </div>
               <p id="mz-ai-error-msg" class="text-[11px] text-rose-200/90 leading-relaxed font-mono break-words select-text"></p>
               <button id="mz-ai-error-spec" type="button" class="text-[11px] text-violet-300 hover:text-violet-200 underline cursor-pointer">
-                Inspect mauze-ai-v1 expected tensor shapes →
+                Inspect the expected tensor shapes →
               </button>
             </div>
 
@@ -507,12 +508,13 @@ export class Controls {
         </main>
       </div>
 
-      <!-- Standardized AI Contract Modal (mauze-ai-v1) -->
+      <!-- Standardized AI Contract Modal -->
       <div id="mz-contract-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm items-center justify-center p-4">
         <div class="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-slate-900 border border-slate-700/90 shadow-2xl overflow-hidden select-text">
           <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-slate-900/95 shrink-0">
             <div class="flex items-center gap-2.5">
-              <span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/35">mauze-ai-v1</span>
+              <span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/35">${MAUZE_AI_V1.version}</span>
+              <span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/35">${MAUZE_AI_V2.version}</span>
               <h3 class="text-sm font-bold text-slate-100">Observation &amp; Action Tensor Contract</h3>
             </div>
             <button id="mz-close-modal" type="button" class="px-2.5 py-1 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">
@@ -525,16 +527,26 @@ export class Controls {
               Train a policy network in PyTorch, JAX, or NumPy and export weights to <code class="font-mono text-violet-300">.safetensors</code>.
               Mauze parses the binary header and runs inference 100% locally in TypeScript.
             </p>
+            <p class="text-slate-300">
+              The two contracts differ only in the size of the window. Name the one you trained for in the file's metadata.
+              A file that names none is read as <code class="font-mono text-violet-300">${MAUZE_AI_V1.version}</code>.
+            </p>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div class="rounded-xl bg-slate-950/80 border border-slate-800 p-3 space-y-1.5">
-                <div class="font-semibold text-sky-300">Observation Input: <code class="font-mono">float32[257]</code></div>
+                <div class="font-semibold text-sky-300">Observation Input: <code class="font-mono">float32</code></div>
                 <ul class="space-y-1 text-[11px] font-mono text-slate-300">
                   <li><span class="text-slate-500">[0..4)</span>   Local walls [N, E, S, W] (1=wall, 0=open)</li>
                   <li><span class="text-slate-500">[4..6)</span>   Exit vector [Δx/(W-1), Δy/(H-1)]</li>
                   <li><span class="text-slate-500">[6..8)</span>   Exit unit bearing [Δx/d, Δy/d]</li>
                   <li><span class="text-slate-500">[8..12)</span>  Reverse step mask [cameN,E,S,W]</li>
-                  <li><span class="text-slate-500">[12..257)</span> Ego 7×7 patch <code class="text-violet-300">[5, 7, 7]</code>: planes 0..3 = N/E/S/W walls, plane 4 = min(1, visits×0.25)</li>
+                  ${[MAUZE_AI_V1, MAUZE_AI_V2]
+                    .map(
+                      ({ version, windowSize, observationDim }) =>
+                        `<li><span class="text-slate-500">[12..${observationDim})</span> ${version}: ego patch <code class="text-violet-300">[5, ${windowSize}, ${windowSize}]</code></li>`,
+                    )
+                    .join('\n                  ')}
+                  <li>Patch planes 0..3 = N/E/S/W walls, plane 4 = min(1, visits×0.25)</li>
                 </ul>
               </div>
 
@@ -550,18 +562,30 @@ export class Controls {
             </div>
 
             <div class="space-y-1.5">
-              <div class="font-semibold text-slate-200">PyTorch Export Example</div>
+              <div class="font-semibold text-slate-200">PyTorch Export Example: ${MAUZE_AI_V1.version}</div>
               <pre class="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-200 overflow-x-auto">import torch.nn as nn
 from safetensors.torch import save_file
 
 model = nn.Sequential(
-    nn.Linear(257, 128),
+    nn.Linear(${MAUZE_AI_V1.observationDim}, 128),
     nn.ReLU(),
     nn.Linear(128, 64),
     nn.ReLU(),
     nn.Linear(64, 4),  # [N, E, S, W] logits
 )
-save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "mauze-ai-v1", "activation": "relu"})</pre>
+save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${MAUZE_AI_V1.version}", "activation": "relu"})</pre>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="font-semibold text-slate-200">The Same Network for ${MAUZE_AI_V2.version}</div>
+              <pre class="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-200 overflow-x-auto">model = nn.Sequential(
+    nn.Linear(${MAUZE_AI_V2.observationDim}, 128),
+    nn.ReLU(),
+    nn.Linear(128, 64),
+    nn.ReLU(),
+    nn.Linear(64, 4),  # [N, E, S, W] logits
+)
+save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${MAUZE_AI_V2.version}", "activation": "relu"})</pre>
             </div>
           </div>
 
@@ -886,7 +910,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "mau
       callbacks.onImportJsonFile(file);
     } else {
       this.showAiValidationError(
-        `Unsupported file "${file.name}". Upload a .safetensors model file (mauze-ai-v1) or a .json debug run.`,
+        `Unsupported file "${file.name}". Upload a .safetensors model file or a .json debug run.`,
       );
       this.showToast(`Unsupported file type: ${file.name}`, 'error');
     }

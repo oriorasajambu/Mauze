@@ -7,20 +7,22 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from mauze_env import HEADER_DIM, LAYERS, WINDOW, encode, make_maze, obs_dim
+from mauze_env import CONTRACTS, encode, make_maze, obs_dim
 
 CASES = json.loads((Path(__file__).parent / "fixtures" / "parity.json").read_text(encoding="utf-8"))
 
 
+@pytest.mark.parametrize("window", CONTRACTS)
 @pytest.mark.parametrize("case", CASES, ids=lambda case: f"{case['width']}x{case['width']}")
-def test_same_maze_and_observations(case):
+def test_same_maze_and_observations(case, window):
     maze = make_maze(case["seed"], case["width"])
     assert base64.b64encode(maze.walls.tobytes()).decode() == case["wallsBase64"]
     assert (maze.start, maze.exit, maze.shortest) == (case["start"], case["exit"], case["shortestPathLength"])
 
-    recorded = {item["step"]: item["values"] for item in case["observations"]}
+    recorded = {o["step"]: o["values"] for o in case["observations"] if o["contract"] == CONTRACTS[window]}
+    assert recorded
     visits = np.zeros(maze.walls.shape[0], dtype=np.int64)
-    out = np.empty(obs_dim(WINDOW), dtype=np.float32)
+    out = np.empty(obs_dim(window), dtype=np.float32)
     for step, cell in enumerate(case["walk"]):
         visits[cell] += 1
         if step in recorded:

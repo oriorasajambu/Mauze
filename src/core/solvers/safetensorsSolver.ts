@@ -1,8 +1,4 @@
-import {
-  OBS_TOTAL_DIM,
-  encodeMauzeObservation,
-  selectMaskedAction,
-} from '../ai/contract';
+import { encodeMauzeObservation, selectMaskedAction } from '../ai/contract';
 import type { CompiledMauzeModel } from '../ai/inference';
 import type { SolveEvent } from '../events';
 import { neighborIndex } from '../maze';
@@ -28,7 +24,7 @@ export function createSafetensorsSolverPlugin(
   model: CompiledMauzeModel,
   options: SafetensorsSolverOptions,
 ): MazeSolverPlugin {
-  const { metadata } = model;
+  const { contract, metadata } = model;
   const cleanFile = metadata.filename.replace(/\.safetensors$/i, '');
   const name = options.displayName ?? `AI · ${cleanFile}`;
   const shortName = options.shortName ?? cleanFile;
@@ -57,7 +53,7 @@ export function createSafetensorsSolverPlugin(
       const t0 = performance.now();
 
       const visitCounts = new Uint16Array(totalCells);
-      const obsBuffer = new Float32Array(OBS_TOTAL_DIM);
+      const obsBuffer = new Float32Array(contract.observationDim);
       const logitsBuffer = new Float32Array(4);
 
       // Directed edge loop-stagnation trackers (totalCells * 4 directed actions [N, E, S, W]):
@@ -97,6 +93,7 @@ export function createSafetensorsSolverPlugin(
             exitCell: exit,
             visitCounts,
           },
+          contract,
           obsBuffer,
         );
 
