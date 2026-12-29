@@ -53,7 +53,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'right',
     mobilePlacement: 'bottom',
     title: 'Maze Generator',
-    body: 'Pick a size preset (Small to Massive), algorithm, or deterministic seed. Toggle Animate Carve to watch walls open up—the same seed always reproduces the same maze.',
+    body: 'Pick a size preset (Small to Massive), algorithm, or deterministic seed, and choose 1, 2 or 3 routes to the exit. Toggle Animate Carve to watch walls open up—the same seed always reproduces the same maze.',
   },
   {
     id: 'byo-ai',
@@ -102,7 +102,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'inset',
     mobilePlacement: 'inset',
     title: 'Maze Canvas',
-    body: 'Green dot is Start, amber square is Exit (top 10% farthest dead end), and sky/orange dots are Mice A & B. Scroll to zoom, drag to pan, press F (or Fit View) to reset, and hover any cell for coordinates.',
+    body: 'Green dot is Start, amber square is Exit (a far dead end, or a spot with two ways in when there are 2 or 3 routes), and sky/orange dots are Mice A & B. Scroll to zoom, drag to pan, press F (or Fit View) to reset, and hover any cell for coordinates.',
   },
   {
     id: 'ai-contract',
@@ -118,7 +118,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'bottom',
     mobilePlacement: 'bottom',
     title: 'Share, Export & Import',
-    body: 'Share Link encodes your seed, size, generator, and solvers in the URL hash. Export JSON saves a full replay bundle (no model weights); Import JSON replays it immediately—even via drag-and-drop.',
+    body: 'Share Link encodes your seed, size, generator, routes, and solvers in the URL hash. Export JSON saves a full replay bundle (no model weights); Import JSON replays it immediately—even via drag-and-drop.',
   },
 ];
 

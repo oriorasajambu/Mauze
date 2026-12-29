@@ -47,7 +47,8 @@ weights of each load on first use, so `solve()` throws until `load()` has finish
 - **Same seed, same maze.** Everything random in `core` comes from the `Rng` passed in, never
   `Math.random()`. Adding, removing or reordering `rng` calls in a generator, `pickRandomStart` or
   `pickFarthestDeadEndExit` changes the maze behind every link already shared. So does renaming the
-  `'generator'` and `'placement'` forks in `main.ts`.
+  `'generator'`, `'placement'` and `'routes'` forks in `main.ts`. `src/core/routes.ts` opens the walls for 2 and 3 routes,
+  and any change to its picks or limits changes the mazes behind links with `routes=2` or `routes=3`.
 - **Wall bits are N=1, E=2, S=4, W=8**, one byte per cell, row by row. A set bit is a wall. A wall belongs to
   two cells, so change it only with `carveWall` or `carveBetween`. Exported runs store these bytes as they are.
 - **`mauze-ai-v1` is frozen.** People train models against the 257 inputs and the N, E, S, W output order in
@@ -63,7 +64,7 @@ weights of each load on first use, so `solve()` throws until `load()` has finish
   observation, run `npm run fixtures` and `pytest training`, then retrain. After editing `mauze_env.py`, delete
   `training/__pycache__` first: Numba does not notice changes to functions imported from another file.
 - **Solver and generator ids are public.** Links and exported runs contain them. `mauze-ai` means Axion for good.
-- **Changing the shape of an exported run** means raising `RUN_SCHEMA_VERSION`. Exports never contain model
+- **Changing the shape of an exported run** means raising `RUN_SCHEMA_VERSION`, and still reading every older version. Exports never contain model
   weights.
 - **Keep `base: './'` in `vite.config.ts`.** Pages paths are case-sensitive and the site is served from
   `/Mauze/`. The base was once `/mauze/`, and the live page was blank. `tests/deploy.test.ts` guards this.

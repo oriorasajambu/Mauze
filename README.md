@@ -11,13 +11,14 @@ Everything runs on the page. There is no server, and nothing you upload leaves y
 
 - **Build a maze** in four sizes: Small (15×15), Medium (31×31, the default), Big (61×61) and Massive
   (121×121). Type a seed to get the same maze again, and turn on Animate Carve to watch it being dug.
+- **Choose 1, 2 or 3 routes to the exit.** Each one has its own length. See [below](#several-routes).
 - **Race two mice, or send one alone.** The built-in solvers are A\* (Manhattan distance),
   breadth-first search (BFS) and [Mauze AI](#mauze-ai).
 - **Compare them live:** steps taken, cells explored, backtracks, optimal ratio and solve time.
 - **Control playback:** play, pause, step forward, restart, skip to the end, and speeds from 1x to Instant.
 - **Bring your own AI:** drop in a `.safetensors` model and it joins the solver list. See
   [below](#bring-your-own-ai).
-- **Share a run:** the address always holds the seed, size, generator and solvers, so Share Link sends
+- **Share a run:** the address always holds the seed, size, generator, routes and solvers, so Share Link sends
   someone the same race. An uploaded model stays on your device, so that link opens with a built-in
   solver in its place.
 - **Export and import a run** as JSON, with the maze, every step and the final scores, to replay it later.
@@ -33,11 +34,17 @@ Everything runs on the page. There is no server, and nothing you upload leaves y
 
 ### Reading the scores
 
-The start is a random cell. The exit is a dead end among the 10% of cells farthest from it.
+The start is a random cell. With one route, the exit is a dead end among the 10% of cells farthest from it.
 
 *Optimal ratio* is the shortest route divided by the steps taken, so 100% means no wasted steps. A\* and
 BFS search by jumping between branches, and their step count covers the whole search and not only the final
 route. An AI mouse walks every step, including the way back out of a dead end.
+
+### Several routes
+
+With 2 or 3 routes, one or two walls of the same maze are opened, and the exit moves to a spot with two ways in. Every
+route is at least 15% longer than the next faster one, and the slowest is at most 1.5 times as long as the fastest. The
+same seed always gives the same routes. The fastest one is shorter than the single route would be, so runs are shorter too.
 
 ## Mauze AI
 

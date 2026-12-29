@@ -2,6 +2,7 @@ import { MAUZE_AI_V1, MAUZE_AI_V2, MAUZE_AI_V3, MODEL_CONTRACTS } from '../core/
 import type { AiModelMetadata } from '../core/ai/inference';
 import type { MazeGeneratorPlugin } from '../core/generators/registry';
 import { MAZE_SIZE_PRESETS, type MazeSizeKey } from '../core/maze';
+import { ROUTE_COUNTS, type RouteCount } from '../core/routes';
 import { NONE_SOLVER_ID, type MazeSolverPlugin, type SolverMetrics } from '../core/solvers/registry';
 import { SPEED_OPTIONS, type MouseTrackState, type RunnerSnapshot } from '../engine/runner';
 
@@ -12,6 +13,7 @@ export interface ControlsInitConfig {
   initialSeed: string;
   initialSize: MazeSizeKey;
   initialGen: string;
+  initialRoutes: RouteCount;
   initialSolverA: string;
   initialSolverB: string;
   initialSpeedIndex: number;
@@ -21,6 +23,7 @@ export interface ControlsInitConfig {
 export interface ControlsCallbacks {
   onSelectSize: (size: MazeSizeKey) => void;
   onSelectGenerator: (genId: string) => void;
+  onSelectRoutes: (routes: RouteCount) => void;
   onApplySeed: (seed: string) => void;
   onRandomizeMaze: () => void;
   onToggleAnimateCarve: (enabled: boolean) => void;
@@ -43,6 +46,12 @@ export interface ControlsCallbacks {
   onStartTour?: () => void;
   onContractModalOpen?: () => void;
   onFileDragStart?: () => void;
+}
+
+function choiceButtonClass(isSelected: boolean): string {
+  return isSelected
+    ? 'py-1.5 px-1.5 rounded-lg border text-center transition cursor-pointer bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm'
+    : 'py-1.5 px-1.5 rounded-lg border text-center transition cursor-pointer bg-slate-900 border-slate-700/80 text-slate-300 hover:bg-slate-800 hover:border-slate-600';
 }
 
 function formatRatio(ratio: number, hasStarted: boolean, solved: boolean, completed: boolean): string {
@@ -96,6 +105,8 @@ export class Controls {
   readonly canvasViewport: HTMLElement;
 
   private readonly sizeButtons = new Map<MazeSizeKey, HTMLButtonElement>();
+  private readonly routeButtons = new Map<RouteCount, HTMLButtonElement>();
+  private readonly legendExitLabel: HTMLElement;
   private readonly seedInput: HTMLInputElement;
   private readonly genSelect: HTMLSelectElement;
   private readonly animateCarveCheckbox: HTMLInputElement;
@@ -250,6 +261,11 @@ export class Controls {
             <div>
               <label for="mz-gen-select" class="block text-[11px] font-medium text-slate-400 mb-1">Algorithm</label>
               <select id="mz-gen-select" class="w-full rounded-lg bg-slate-900 border border-slate-700/90 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-sky-500 cursor-pointer"></select>
+            </div>
+
+            <div>
+              <div id="mz-routes-label" class="text-[11px] font-medium text-slate-400 mb-1">Routes to the Exit</div>
+              <div id="mz-routes" role="group" aria-labelledby="mz-routes-label" class="grid grid-cols-3 gap-1.5"></div>
             </div>
 
             <div class="flex items-center gap-1.5">
@@ -497,7 +513,7 @@ export class Controls {
                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>Start
               </span>
               <span class="inline-flex items-center gap-1.5">
-                <span class="w-2.5 h-2.5 rounded-sm bg-amber-400"></span>Exit (Top 10% Farthest)
+                <span class="w-2.5 h-2.5 rounded-sm bg-amber-400"></span><span id="mz-legend-exit"></span>
               </span>
               <span class="inline-flex items-center gap-1.5">
                 <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>Mouse A
@@ -663,6 +679,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.progressBarFill = root.querySelector('#mz-progress-fill') as HTMLElement;
     this.mazeSummaryBadge = root.querySelector('#mz-summary-badge') as HTMLElement;
     this.importedBadge = root.querySelector('#mz-imported-badge') as HTMLElement;
+    this.legendExitLabel = root.querySelector('#mz-legend-exit') as HTMLElement;
     this.legendMouseBItem = root.querySelector('#mz-legend-b') as HTMLElement;
     this.hoverCoordBadge = root.querySelector('#mz-hover-coord') as HTMLElement;
     this.zoomBadge = root.querySelector('#mz-zoom-badge') as HTMLElement;
@@ -707,12 +724,23 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       this.sizeButtons.set(preset.key, btn);
     }
 
+    const routesGroup = root.querySelector('#mz-routes') as HTMLElement;
+    for (const count of ROUTE_COUNTS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = String(count);
+      btn.addEventListener('click', () => callbacks.onSelectRoutes(count));
+      routesGroup.appendChild(btn);
+      this.routeButtons.set(count, btn);
+    }
+
     this.populateGenerators(config.generators, config.initialGen);
     this.populateSolvers(config.solvers, config.initialSolverA, config.initialSolverB);
 
     this.seedInput.value = config.initialSeed;
     this.animateCarveCheckbox.checked = config.initialAnimateCarve;
     this.setActiveSize(config.initialSize);
+    this.setActiveRoutes(config.initialRoutes);
     this.setSpeedIndex(config.initialSpeedIndex);
 
     // Wire Generator & Seed Events
@@ -1025,6 +1053,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     seed: string;
     size: MazeSizeKey | 'custom';
     gen: string;
+    routes: RouteCount;
     solverA: string;
     solverB: string;
     isImported?: boolean;
@@ -1033,6 +1062,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       this.seedInput.value = params.seed;
     }
     this.setActiveSize(params.size);
+    this.setActiveRoutes(params.routes);
     if (Array.from(this.genSelect.options).some((o) => o.value === params.gen)) {
       this.genSelect.value = params.gen;
     }
@@ -1054,11 +1084,16 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
 
   setActiveSize(active: MazeSizeKey | 'custom'): void {
     for (const [key, btn] of this.sizeButtons.entries()) {
-      const isSelected = key === active;
-      btn.className = isSelected
-        ? 'py-1.5 px-1.5 rounded-lg border text-center transition cursor-pointer bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm'
-        : 'py-1.5 px-1.5 rounded-lg border text-center transition cursor-pointer bg-slate-900 border-slate-700/80 text-slate-300 hover:bg-slate-800 hover:border-slate-600';
+      btn.className = choiceButtonClass(key === active);
     }
+  }
+
+  setActiveRoutes(active: RouteCount): void {
+    for (const [count, btn] of this.routeButtons.entries()) {
+      btn.className = `${choiceButtonClass(count === active)} text-xs font-semibold`;
+      btn.setAttribute('aria-pressed', String(count === active));
+    }
+    this.legendExitLabel.textContent = active === 1 ? 'Exit (Top 10% Farthest)' : 'Exit (Two Ways In)';
   }
 
   setSpeedIndex(speedIndex: number): void {

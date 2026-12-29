@@ -87,6 +87,7 @@ describe('Built-in Mauze AI', () => {
         startIndex: input.start,
         exitIndex: input.exit,
         shortestPathLength: input.shortestPathLength,
+        routeLengths: [input.shortestPathLength],
         solverA: run,
         solverAConfig: solver.config,
         solverB: null,

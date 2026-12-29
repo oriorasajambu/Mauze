@@ -4,16 +4,18 @@ import { compileMauzeAiModel } from './core/ai/inference';
 import { parseSafetensors } from './core/ai/safetensors';
 import { SAMPLE_MODEL_FILENAME, buildSampleSafetensorsBytes } from './core/ai/sampleModel';
 import type { CarveEvent } from './core/events';
-import { generatorRegistry } from './core/generators/registry';
+import { type GenerationOutput, generatorRegistry } from './core/generators/registry';
 import {
   MAZE_SIZE_PRESETS,
   type MazeGrid,
   type MazeSizeKey,
+  computeBfsDistances,
   pickFarthestDeadEndExit,
   pickRandomStart,
   toIndex,
 } from './core/maze';
-import { createRng, generateRandomSeed } from './core/rng';
+import { type Rng, createRng, generateRandomSeed } from './core/rng';
+import { type RouteCount, addRoutes, withOpenings } from './core/routes';
 import { isLazySolver } from './core/solvers/builtInSolver';
 import {
   DEFAULT_SOLVER_A_ID,
@@ -55,6 +57,8 @@ interface ActiveMazeContext {
   startIndex: number;
   exitIndex: number;
   shortestPathLength: number;
+  /** The length of every route from start to exit, fastest first */
+  routeLengths: number[];
   distancesFromStart: Int32Array;
   solverA: SolverRunOutput;
   solverB: SolverRunOutput | null;
@@ -69,6 +73,18 @@ function slugifyModelId(filename: string, index: number): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 24);
   return `byo-${stem || 'model'}-${index}`;
+}
+
+/** Where the mice start and where they must get to, and the ways between. Opens walls in `maze` for more than one. */
+function placeRoutes({ maze, events }: GenerationOutput, count: RouteCount, rootRng: Rng) {
+  const placementRng = rootRng.fork('placement');
+  const start = pickRandomStart(maze, placementRng);
+  if (count === 1) {
+    const { exitIndex, shortestPathLength } = pickFarthestDeadEndExit(maze, start, placementRng, 0.1);
+    return { start, exit: exitIndex, routeLengths: [shortestPathLength], carveEvents: events };
+  }
+  const { opened, ...routes } = addRoutes(maze, start, count, rootRng.fork('routes'));
+  return { ...routes, carveEvents: withOpenings(events, maze.width, opened) };
 }
 
 /** Stands in for a run while its model downloads: the mouse waits at Start. */
@@ -164,6 +180,7 @@ function bootstrap(): void {
       initialSeed: currentUrlState.seed,
       initialSize: currentUrlState.size,
       initialGen: currentUrlState.gen,
+      initialRoutes: currentUrlState.routes,
       initialSolverA: currentUrlState.solverA,
       initialSolverB: currentUrlState.solverB,
       initialSpeedIndex: DEFAULT_SPEED_INDEX,
@@ -180,6 +197,13 @@ function bootstrap(): void {
       onSelectGenerator(genId) {
         const resolved = generatorRegistry.resolveId(genId);
         currentUrlState = { ...currentUrlState, gen: resolved };
+        writeUrlState(currentUrlState);
+        generateAndLoadMaze({ refitCamera: false, autoSolve: false });
+      },
+
+      onSelectRoutes(routes) {
+        if (currentUrlState.routes === routes && !activeContext.isImported) return;
+        currentUrlState = { ...currentUrlState, routes };
         writeUrlState(currentUrlState);
         generateAndLoadMaze({ refitCamera: false, autoSolve: false });
       },
@@ -302,6 +326,7 @@ function bootstrap(): void {
           startIndex: activeContext.startIndex,
           exitIndex: activeContext.exitIndex,
           shortestPathLength: activeContext.shortestPathLength,
+          routeLengths: activeContext.routeLengths,
           solverA: activeContext.solverA,
           solverAConfig: pluginA?.config,
           solverB: activeContext.solverB,
@@ -328,6 +353,7 @@ function bootstrap(): void {
             startIndex: imported.startIndex,
             exitIndex: imported.exitIndex,
             shortestPathLength: imported.shortestPathLength,
+            routeLengths: imported.routeLengths,
             distancesFromStart: imported.distancesFromStart,
             solverA: imported.solverA,
             solverB: imported.solverB,
@@ -339,6 +365,7 @@ function bootstrap(): void {
               seed: imported.raw.seed,
               size: preset,
               gen: generatorRegistry.resolveId(imported.raw.generator.id),
+              routes: imported.routeLengths.length as RouteCount,
               solverA: solverRegistry.resolveId(imported.solverA.solverId, false),
               solverB: imported.solverB
                 ? solverRegistry.resolveId(imported.solverB.solverId, true)
@@ -351,6 +378,7 @@ function bootstrap(): void {
             seed: activeContext.seed,
             size: activeContext.sizePreset,
             gen: activeContext.generatorId,
+            routes: activeContext.routeLengths.length as RouteCount,
             solverA: activeContext.solverA.solverId,
             solverB: activeContext.solverB ? activeContext.solverB.solverId : NONE_SOLVER_ID,
             isImported: true,
@@ -528,15 +556,15 @@ function bootstrap(): void {
       rng: rootRng.fork('generator'),
     });
 
-    const placementRng = rootRng.fork('placement');
-    const startIndex = pickRandomStart(genOutput.maze, placementRng);
-    const exitResult = pickFarthestDeadEndExit(genOutput.maze, startIndex, placementRng, 0.1);
+    const routes = placeRoutes(genOutput, currentUrlState.routes, rootRng);
+    const { start: startIndex, exit: exitIndex, routeLengths, carveEvents } = routes;
+    const [shortestPathLength] = routeLengths;
 
     const { solverA, solverB } = runConfiguredSolvers(
       genOutput.maze,
       startIndex,
-      exitResult.exitIndex,
-      exitResult.shortestPathLength,
+      exitIndex,
+      shortestPathLength,
       currentUrlState.seed,
       currentUrlState.solverA,
       currentUrlState.solverB,
@@ -548,11 +576,12 @@ function bootstrap(): void {
       generatorId: genOutput.generatorId,
       generatorName: genOutput.generatorName,
       finalMaze: genOutput.maze,
-      carveEvents: genOutput.events,
+      carveEvents,
       startIndex,
-      exitIndex: exitResult.exitIndex,
-      shortestPathLength: exitResult.shortestPathLength,
-      distancesFromStart: exitResult.distances,
+      exitIndex,
+      shortestPathLength,
+      routeLengths,
+      distancesFromStart: computeBfsDistances(genOutput.maze, startIndex).distances,
       solverA,
       solverB,
       isImported: false,
@@ -609,6 +638,7 @@ function bootstrap(): void {
       seed: activeContext.seed,
       size: activeContext.sizePreset,
       gen: activeContext.generatorId,
+      routes: activeContext.routeLengths.length as RouteCount,
       solverA: currentUrlState.solverA,
       solverB: currentUrlState.solverB,
       isImported: false,

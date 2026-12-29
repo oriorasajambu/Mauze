@@ -1,3 +1,4 @@
+import type { CarveEvent } from './events';
 import {
   DIRECTIONS,
   E,
@@ -5,6 +6,7 @@ import {
   S,
   carveBetween,
   computeBfsDistances,
+  directionBetween,
   hasWallByIndex,
   isDeadEnd,
   neighborIndex,
@@ -15,17 +17,20 @@ import type { Rng } from './rng';
 /** How many ways lead from the start to the exit. A generated maze has one. */
 export type RouteCount = 1 | 2 | 3;
 
+export const ROUTE_COUNTS: readonly RouteCount[] = [1, 2, 3];
+export const DEFAULT_ROUTE_COUNT: RouteCount = 1;
+
 /** Every route is at least this many times as long as the next faster one. */
 export const MIN_ROUTE_GAP = 1.15;
 /** The slowest route is at most this many times as long as the fastest. */
-export const MAX_ROUTE_SPREAD = 2;
+export const MAX_ROUTE_SPREAD = 1.5;
 /** The two ways into the exit part within this share of the faster one. */
 export const MAX_SHARED_START = 0.5;
 
 /** Exits come from the best tenth, those whose faster way in is longest. */
 const TOP_EXIT_FRACTION = 0.1;
 const EXITS_PER_START = 5;
-/** Far above need: 10 starts were the most that 3,260 test mazes took. */
+/** Far above need: 20 starts were the most that 3,260 test mazes took. A spread of 1.35 would need far more. */
 const MAX_STARTS = 500;
 
 export interface AddedRoutes {
@@ -85,6 +90,14 @@ export function addRoutes(maze: MazeGrid, start: number, count: 2 | 3, rng: Rng)
     }
   }
   throw new Error(`No start in this ${maze.width}x${maze.height} maze has an exit with several routes.`);
+}
+
+/** The recording of a maze being carved, with the openings that `addRoutes` made as its last steps. */
+export function withOpenings(events: readonly CarveEvent[], width: number, opened: AddedRoutes['opened']): CarveEvent[] {
+  const openings = opened.map(([from, to]): CarveEvent => ({ type: 'carve', from, to, dir: directionBetween(width, from, to)! }));
+  return events.flatMap((event) =>
+    event.type === 'complete' ? [...openings, { ...event, carvedEdges: event.carvedEdges + openings.length }] : [event],
+  );
 }
 
 function areWellSpread(lengths: readonly number[]): boolean {

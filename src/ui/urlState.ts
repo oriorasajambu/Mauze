@@ -1,6 +1,7 @@
 import { generatorRegistry } from '../core/generators/registry';
 import { DEFAULT_MAZE_SIZE, MAZE_SIZE_PRESETS, type MazeSizeKey } from '../core/maze';
 import { generateRandomSeed } from '../core/rng';
+import { DEFAULT_ROUTE_COUNT, ROUTE_COUNTS, type RouteCount } from '../core/routes';
 import {
   DEFAULT_SOLVER_A_ID,
   DEFAULT_SOLVER_B_ID,
@@ -11,6 +12,7 @@ export interface UrlSandboxState {
   seed: string;
   size: MazeSizeKey;
   gen: string;
+  routes: RouteCount;
   solverA: string;
   solverB: string;
 }
@@ -19,6 +21,10 @@ function resolveMazeSize(raw: string | null): MazeSizeKey {
   if (!raw) return DEFAULT_MAZE_SIZE;
   const key = raw.trim().toLowerCase() as MazeSizeKey;
   return key in MAZE_SIZE_PRESETS ? key : DEFAULT_MAZE_SIZE;
+}
+
+function resolveRouteCount(raw: string | null): RouteCount {
+  return ROUTE_COUNTS.find((count) => String(count) === raw?.trim()) ?? DEFAULT_ROUTE_COUNT;
 }
 
 /**
@@ -32,6 +38,7 @@ export function parseHashString(hash: string, fallbackSeed?: string): UrlSandbox
   const seed = rawSeed && rawSeed.length > 0 ? rawSeed.slice(0, 64) : (fallbackSeed ?? generateRandomSeed());
   const size = resolveMazeSize(params.get('size'));
   const gen = generatorRegistry.resolveId(params.get('gen') ?? params.get('generator'));
+  const routes = resolveRouteCount(params.get('routes'));
   const solverA = solverRegistry.resolveId(params.get('solverA'), false, DEFAULT_SOLVER_A_ID);
   const solverB = solverRegistry.resolveId(params.get('solverB'), true, DEFAULT_SOLVER_B_ID);
 
@@ -39,6 +46,7 @@ export function parseHashString(hash: string, fallbackSeed?: string): UrlSandbox
     seed,
     size,
     gen,
+    routes,
     solverA,
     solverB,
   };
@@ -52,6 +60,8 @@ export function serializeHashState(state: UrlSandboxState): string {
   params.set('seed', state.seed);
   params.set('size', state.size);
   params.set('gen', state.gen);
+  // Links to mazes with one route stay as they were before mazes could have more.
+  if (state.routes !== DEFAULT_ROUTE_COUNT) params.set('routes', String(state.routes));
   params.set('solverA', state.solverA);
   params.set('solverB', state.solverB);
   return `#${params.toString()}`;

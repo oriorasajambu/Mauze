@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildSeededMaze, buildSeededRoutes } from '../scripts/seededMaze';
 import {
   MAZE_SIZE_PRESETS,
@@ -11,7 +11,11 @@ import {
   getAccessibleNeighbors,
   openPassageCount,
 } from '../src/core/maze';
-import { MAX_ROUTE_SPREAD, MIN_ROUTE_GAP } from '../src/core/routes';
+import { recursiveDfsGenerator } from '../src/core/generators/recursiveDfs';
+import { MAX_ROUTE_SPREAD, MIN_ROUTE_GAP, withOpenings } from '../src/core/routes';
+import { createRng } from '../src/core/rng';
+import { solverRegistry } from '../src/core/solvers/registry';
+import { Runner } from '../src/engine/runner';
 
 /** The length of every way from `start` to `exit` that visits no cell twice, found by trying them all. */
 function everyRouteLength(maze: MazeGrid, start: number, exit: number): number[] {
@@ -102,6 +106,37 @@ describe.each([2, 3] as const)('Mazes with %i routes', (count) => {
   });
 });
 
+it('plays the openings as the last steps of the carving, and ends on the finished maze', () => {
+  const preset = MAZE_SIZE_PRESETS.small;
+  const { maze, start, exit, routeLengths, opened, rng } = buildSeededRoutes('carving', preset, 3);
+  const { events } = recursiveDfsGenerator.generate({ ...preset, rng: createRng('carving').fork('generator') });
+  const carveEvents = withOpenings(events, preset.width, opened);
+  expect(carveEvents.slice(0, events.length - 1)).toEqual(events.slice(0, -1));
+  expect(carveEvents.slice(events.length - 1, -1).map((event) => 'from' in event && [event.from, event.to])).toEqual(opened);
+  expect(carveEvents.at(-1)).toEqual({ type: 'complete', carvedEdges: preset.width * preset.height - 1 + 2 });
+
+  vi.stubGlobal('requestAnimationFrame', () => 0);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  const runner = new Runner();
+  const solverA = solverRegistry.get('bfs').solve({ maze, start, exit, shortestPathLength: routeLengths[0], rng });
+  runner.loadSession(
+    {
+      finalMaze: maze,
+      carveEvents,
+      startIndex: start,
+      exitIndex: exit,
+      shortestPathLength: routeLengths[0],
+      distancesFromStart: computeBfsDistances(maze, start).distances,
+      solverA,
+      solverB: null,
+    },
+    { animateCarve: true },
+  );
+  while (runner.getSnapshot().phase === 'carving') runner.stepForward();
+  expect(runner.getSnapshot().workingMaze.walls).toEqual(maze.walls);
+  vi.unstubAllGlobals();
+});
+
 it('keeps the start, the exit and the first opening between two routes and three', () => {
   for (const preset of everySize) {
     for (const seed of seedsOf(preset.key)) {
@@ -115,9 +150,9 @@ it('keeps the start, the exit and the first opening between two routes and three
 
 // Recorded once this shipped. A shared link with 2 or 3 routes depends on it.
 it.each<[MazeSizeKey, number, number, number[]]>([
-  ['small', 161, 37, [44, 58, 82]],
+  ['small', 205, 165, [52, 60, 78]],
   ['medium', 21, 416, [133, 167, 199]],
-  ['big', 3508, 1779, [607, 751, 963]],
+  ['big', 2549, 2398, [649, 763, 913]],
   ['massive', 9946, 13738, [1018, 1188, 1426]],
 ])('builds the recorded three routes on %s', (size, start, exit, routeLengths) => {
   const built = buildSeededRoutes(`three-routes-${size}`, MAZE_SIZE_PRESETS[size], 3);
