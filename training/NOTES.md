@@ -5,6 +5,9 @@ Working notes, so that anyone can pick the work up where it stopped. The finishe
 
 # Cypher
 
+**Outcome: Cypher passed the whole bar and shipped** on 29 December 2026, on the owner's yes. See "The final comparison
+for Cypher".
+
 **Cypher is Baryon's network, unchanged, plus a map.** The app remembers every cell the mouse has seen and keeps it out
 of branches that provably don't hold the exit. Nothing is trained for it.
 
@@ -66,6 +69,36 @@ That is 14.11 points more on average.
 
 **The flood is most of the map's cost.** On Massive it visits about 7,700 cells a step. Written with the usual grid
 helpers it made Cypher slower than Baryon there, so it uses plain arrays.
+
+## The final comparison for Cypher
+
+Played once, on the `compare-` mazes, with the app's own solver. Solve times are means over 100 mazes per size on a
+4-core cloud machine.
+
+| | Solved: Axion, Baryon, Cypher | Ratio: Axion, Baryon, Cypher | Cypher over Baryon, in points | Time: Axion, Baryon, Cypher |
+| --- | --- | --- | --- | --- |
+| Small, 4,000 | 3,999, 3,998, 4,000 | 73.99%, 74.99%, 88.48% | +13.50 (+13.06 to +13.95) | 17.3, 25.2, 4.6 ms |
+| Medium, 4,000 | 3,997, 4,000, 4,000 | 67.19%, 68.45%, 80.97% | +12.52 (+12.17 to +12.87) | 53.5, 73.8, 32.1 ms |
+| Big, 2,000 | 1,997, 1,997, 2,000 | 60.38%, 63.10%, 76.67% | +13.57 (+13.06 to +14.08) | 196.6, 257.2, 124.3 ms |
+| Massive, 2,000 | 1,989, 1,978, 2,000 | 55.74%, 57.86%, 74.30% | +16.43 (+15.88 to +17.01) | 618.4, 944.5, 616.7 ms |
+
+| The bar | Cypher | |
+| --- | --- | --- |
+| Solves at least as many as Baryon at every size | all 12,000 | passes |
+| At least 10 points more on average | +14.00 | passes |
+| The interval is above zero at every size | yes | passes |
+| Massive solve time no slower than Baryon's | 0.65 times | passes |
+| File under 2 MB | 0.88 MB | passes |
+
+## What is left for Dexis
+
+Dexis would be a network trained for the map. It needs the owner's yes before any work starts.
+
+- **A Python copy of the map comes first**, with fixtures that prove it matches the app's.
+- **There may be little to gain.** Two half-hour PPO trials from Baryon under the map gained up to a point on Small and
+  Medium and lost 3 to 4 on Massive.
+- **The network is now asked only where more than one way is left**, so it should learn from those choices alone.
+- The `compare-` mazes have now decided on Cypher. Tune on `validation-` as before.
 
 # Baryon
 

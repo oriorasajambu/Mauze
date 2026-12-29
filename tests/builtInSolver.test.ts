@@ -31,11 +31,13 @@ describe('Built-in Mauze AI', () => {
     expect(solverRegistry.list().map(({ id, name }) => [id, name]).slice(2)).toEqual([
       ['mauze-ai', 'Mauze AI (Axion)'], // links from before Baryon say `mauze-ai` and mean Axion
       ['mauze-ai-baryon', 'Mauze AI (Baryon)'],
+      ['mauze-ai-cypher', 'Mauze AI (Cypher)'],
     ]);
 
     const state = parseHashString('#seed=abc&size=big&gen=recursive-dfs&solverA=mauze-ai&solverB=mauze-ai-baryon');
     expect([state.solverA, state.solverB]).toEqual(['mauze-ai', 'mauze-ai-baryon']);
     expect(parseHashString(serializeHashState(state))).toEqual(state);
+    expect(parseHashString('#solverA=mauze-ai-cypher').solverA).toBe('mauze-ai-cypher');
   });
 
   it('downloads its model once, on first use', async () => {

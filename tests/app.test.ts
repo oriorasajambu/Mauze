@@ -1,14 +1,13 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildCypherModel } from '../scripts/cypherModel';
 import { E, carveWall, createMazeGrid } from '../src/core/maze';
 import { createRng } from '../src/core/rng';
 import { bfsSolver } from '../src/core/solvers/bfs';
 import { BUILT_IN_MODELS } from '../src/core/solvers/builtInSolver';
 import { createDebugRunExport, serializeDebugRun } from '../src/ui/exportRun';
 
-const [AXION, BARYON] = BUILT_IN_MODELS;
+const [AXION, BARYON, CYPHER] = BUILT_IN_MODELS;
 const modelUrl = (filename: string) => `${import.meta.env.BASE_URL}models/${filename}`;
 const modelBuffers = new Map(
   BUILT_IN_MODELS.map(({ filename }) => [modelUrl(filename), new Uint8Array(readFileSync(`public/models/${filename}`)).buffer]),
@@ -176,13 +175,23 @@ describe('Picking Mauze AI in the app', () => {
     expect($('#mz-col-a').textContent).toBe('BFS');
   });
 
-  it('says so in the logits panel when the map of an uploaded model left a single way', async () => {
-    await openApp('#seed=panel&size=small&solverA=astar&solverB=none');
+  it.each(BUILT_IN_MODELS)('plays an uploaded copy of $codename, whatever its contract', async ({ filename }) => {
+    await openApp('#seed=upload&size=small&solverA=astar&solverB=none');
+    chooseFile('#mz-safetensors-input', new File([modelBuffers.get(modelUrl(filename))!], 'mine.safetensors'));
+    await vi.waitFor(() => expect($('#mz-col-a').textContent).toBe('AI · mine'));
+    $('#mz-skip-end').click();
+    expect(statusA()).toBe('Solved');
+  });
+
+  it("says so in the logits panel when Cypher's map left a single way", async () => {
+    const requests = await openApp('#seed=panel&size=small&solverA=mauze-ai-cypher&solverB=none');
     const panel = $('#mz-logits-panel');
     const scores = () => $('#mz-logits-val-a').textContent;
 
-    chooseFile('#mz-safetensors-input', new File([new Uint8Array(buildCypherModel())], 'mine.safetensors'));
-    await vi.waitFor(() => expect($('#mz-col-a').textContent).toBe('AI · mine'));
+    expect(requests.map(({ url }) => url)).toEqual([modelUrl(CYPHER.filename)]);
+    requests[0].succeed();
+    await vi.waitFor(() => expect(loadingRow().classList.contains('hidden')).toBe(true));
+    expect($('#mz-col-a').textContent).toBe('Cypher');
     expect(panel.classList.contains('hidden')).toBe(true);
 
     $('#mz-step-forward').click(); // the start
