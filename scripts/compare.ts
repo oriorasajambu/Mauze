@@ -4,6 +4,7 @@
  *
  *   npm run compare -- axion.safetensors try.safetensors               # the validation- mazes, for tuning
  *   npm run compare -- axion.safetensors try.safetensors --mazes 200   # a quicker look
+ *   npm run compare -- axion.safetensors try.safetensors --routes 3    # mazes with 3 routes to the exit
  *   npm run compare -- axion.safetensors final.safetensors --prefix compare
  *
  * The `compare-` mazes are for the final decision only. Tuning on them would make them useless for it.
@@ -20,8 +21,9 @@ import {
   bootstrapInterval,
   loadModel,
   mean,
+  routeCount,
 } from './comparison';
-import { buildSeededMaze } from './seededMaze';
+import { buildSeededRoutes } from './seededMaze';
 
 const MAZES: Record<MazeSizeKey, number> = { small: 4000, medium: 4000, big: 2000, massive: 2000 };
 const MAZES_PER_JOB = 20;
@@ -32,6 +34,7 @@ const { values: options, positionals: files } = parseArgs({
   options: {
     prefix: { type: 'string', default: 'validation' },
     mazes: { type: 'string' },
+    routes: { type: 'string', default: '1' },
     // Solve time is measured apart from the rest, one maze at a time, because busy workers slow each other.
     timed: { type: 'string', default: '30' },
     workers: { type: 'string', default: String(Math.max(1, Math.floor(availableParallelism() / 2))) },
@@ -47,6 +50,7 @@ function wholeNumber(name: string, value: string): number {
 if (files.length === 0) throw new Error('Name at least one .safetensors file. The first is the baseline.');
 if (!PREFIXES.includes(options.prefix)) throw new Error(`--prefix must be one of: ${PREFIXES.join(', ')}.`);
 const { prefix } = options;
+const routes = routeCount(options.routes);
 const workerCount = wholeNumber('workers', options.workers);
 const timedMazes = wholeNumber('timed', options.timed);
 const presets = Object.values(MAZE_SIZE_PRESETS);
@@ -83,7 +87,7 @@ function runWorkers(jobs: CompareJob[], onResult: (result: CompareResult) => voi
 function timeModels(models: Awaited<ReturnType<typeof loadModel>>[], size: MazeSizeKey): number[] {
   const totals = models.map(() => 0);
   for (let i = -1; i < timedMazes; i++) {
-    const input = buildSeededMaze(`${prefix}-${size}-${Math.max(0, i)}`, MAZE_SIZE_PRESETS[size]);
+    const input = buildSeededRoutes(`${prefix}-${size}-${Math.max(0, i)}`, MAZE_SIZE_PRESETS[size], routes);
     models.forEach((_, turn) => {
       const m = (turn + i + 1) % models.length;
       const { solveTimeMs } = models[m].solve(input).metrics;
@@ -99,7 +103,7 @@ const outcomes = Object.fromEntries(
 const jobs: CompareJob[] = [];
 for (const { key: size } of presets) {
   for (let from = 0; from < mazeCount(size); from += MAZES_PER_JOB) {
-    jobs.push({ prefix, size, from, to: Math.min(from + MAZES_PER_JOB, mazeCount(size)) });
+    jobs.push({ prefix, size, routes, from, to: Math.min(from + MAZES_PER_JOB, mazeCount(size)) });
   }
 }
 

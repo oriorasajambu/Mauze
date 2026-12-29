@@ -180,7 +180,6 @@ function bootstrap(): void {
       initialSeed: currentUrlState.seed,
       initialSize: currentUrlState.size,
       initialGen: currentUrlState.gen,
-      initialRoutes: currentUrlState.routes,
       initialSolverA: currentUrlState.solverA,
       initialSolverB: currentUrlState.solverB,
       initialSpeedIndex: DEFAULT_SPEED_INDEX,
@@ -378,7 +377,7 @@ function bootstrap(): void {
             seed: activeContext.seed,
             size: activeContext.sizePreset,
             gen: activeContext.generatorId,
-            routes: activeContext.routeLengths.length as RouteCount,
+            routeLengths: activeContext.routeLengths,
             solverA: activeContext.solverA.solverId,
             solverB: activeContext.solverB ? activeContext.solverB.solverId : NONE_SOLVER_ID,
             isImported: true,
@@ -589,6 +588,7 @@ function bootstrap(): void {
 
     controls.syncControlsState({
       ...currentUrlState,
+      routeLengths: activeContext.routeLengths,
       isImported: false,
     });
 
@@ -638,7 +638,7 @@ function bootstrap(): void {
       seed: activeContext.seed,
       size: activeContext.sizePreset,
       gen: activeContext.generatorId,
-      routes: activeContext.routeLengths.length as RouteCount,
+      routeLengths: activeContext.routeLengths,
       solverA: currentUrlState.solverA,
       solverB: currentUrlState.solverB,
       isImported: false,

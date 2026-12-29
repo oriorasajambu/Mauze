@@ -16,13 +16,16 @@ export function buildSeededMaze(seed: string, { width, height }: MazeSizePreset)
   return { maze, start, exit: exitIndex, shortestPathLength, rng };
 }
 
-/** The same maze with walls opened until `count` routes lead to its exit. */
+/** The maze that the app shows for `#seed=<seed>&routes=<count>`. */
 export function buildSeededRoutes(
   seed: string,
   preset: MazeSizePreset,
-  count: Exclude<RouteCount, 1>,
+  count: RouteCount,
 ): SolverRunInput & Pick<AddedRoutes, 'routeLengths' | 'opened'> {
-  const { maze, start: firstStart, rng } = buildSeededMaze(seed, preset);
+  const oneRoute = buildSeededMaze(seed, preset);
+  if (count === 1) return { ...oneRoute, routeLengths: [oneRoute.shortestPathLength], opened: [] };
+
+  const { maze, start: firstStart, rng } = oneRoute;
   const { start, exit, routeLengths, opened } = addRoutes(maze, firstStart, count, rng.fork('routes'));
   return { maze, start, exit, shortestPathLength: routeLengths[0], rng, routeLengths, opened };
 }

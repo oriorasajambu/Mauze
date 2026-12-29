@@ -5,6 +5,7 @@ import { compileMauzeAiModel } from '../src/core/ai/inference';
 import { parseSafetensors } from '../src/core/ai/safetensors';
 import type { MazeSizeKey } from '../src/core/maze';
 import { createRng } from '../src/core/rng';
+import { ROUTE_COUNTS, type RouteCount } from '../src/core/routes';
 import type { MazeSolverPlugin, SolverRunOutput } from '../src/core/solvers/registry';
 import { type AiTerminationReason, createSafetensorsSolverPlugin } from '../src/core/solvers/safetensorsSolver';
 
@@ -14,6 +15,7 @@ const RESAMPLES = 10_000;
 export interface CompareJob {
   prefix: string;
   size: MazeSizeKey;
+  routes: RouteCount;
   from: number;
   to: number;
 }
@@ -29,6 +31,13 @@ export interface CompareResult {
   job: CompareJob;
   /** One list per model, in the order of the mazes */
   outcomes: MazeOutcome[][];
+}
+
+/** Reads the `--routes` option. */
+export function routeCount(value: string): RouteCount {
+  const count = ROUTE_COUNTS.find((known) => String(known) === value);
+  if (!count) throw new Error(`--routes must be one of: ${ROUTE_COUNTS.join(', ')}.`);
+  return count;
 }
 
 export async function loadModel(path: string): Promise<MazeSolverPlugin> {

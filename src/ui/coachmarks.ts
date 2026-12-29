@@ -93,7 +93,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'right',
     mobilePlacement: 'top',
     title: 'Live Telemetry',
-    body: 'Compare status, steps taken, cells explored, backtracks, optimal ratio, and solve time against the shortest path.',
+    body: 'Compare status, steps taken, cells explored, backtracks, optimal ratio, and solve time against the shortest path. With 2 or 3 routes to the exit, see which one each mouse took.',
     note: 'When an AI mouse takes a step, a live [N, E, S, W] action logits panel appears inside this card.',
   },
   {

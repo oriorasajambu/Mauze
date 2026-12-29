@@ -233,6 +233,7 @@ describe('Choosing the number of routes in the app', () => {
       .filter((button) => button.getAttribute('aria-pressed') === 'true')
       .map((button) => button.textContent);
   const shortest = () => $('#mz-optimal-len').textContent;
+  const routesTaken = () => [$('#mz-m-route-a').textContent, $('#mz-m-route-b').textContent];
   const oneRoute = '#seed=routes&size=small&gen=recursive-dfs&solverA=astar&solverB=bfs';
 
   it('opens an old link with one route, and the same maze again after trying more', async () => {
@@ -242,6 +243,8 @@ describe('Choosing the number of routes in the app', () => {
     expect($('#mz-legend-exit').textContent).toBe('Exit (Top 10% Farthest)');
     const { shortestPathLength } = buildSeededMaze('routes', MAZE_SIZE_PRESETS.small);
     expect(shortest()).toBe(`${shortestPathLength} steps`);
+    expect($('#mz-route-lengths-label').textContent).toBe('Shortest Path');
+    expect($('#mz-route-taken-row').classList.contains('hidden')).toBe(true);
 
     for (const count of [2, 3] as const) {
       routeButton(count).click();
@@ -249,9 +252,14 @@ describe('Choosing the number of routes in the app', () => {
       expect(window.location.hash).toContain(`seed=routes&size=small&gen=recursive-dfs&routes=${count}&`);
       expect($('#mz-legend-exit').textContent).toBe('Exit (Two Ways In)');
       const { routeLengths } = buildSeededRoutes('routes', MAZE_SIZE_PRESETS.small, count);
-      expect(shortest()).toBe(`${routeLengths[0]} steps`);
+      expect(shortest()).toBe(`${routeLengths.join(' · ')} steps`);
+      expect($('#mz-route-lengths-label').textContent).toBe('Routes');
+      expect($('#mz-route-taken-row').classList.contains('hidden')).toBe(false);
+      expect(routesTaken()).toEqual(['—', '—']);
+
       $('#mz-skip-end').click();
       expect([statusA(), $('#mz-m-status-b').textContent]).toEqual(['Solved', 'Solved']);
+      expect(routesTaken()).toEqual([`1 of ${count}`, `1 of ${count}`]); // A* and BFS always find the fastest
     }
 
     routeButton(1).click();
@@ -266,6 +274,20 @@ describe('Choosing the number of routes in the app', () => {
     pick('#mz-solver-a', 'bfs');
     expect(chosen()).toEqual(['3']);
     expect(window.location.hash).toContain('routes=3');
+  });
+
+  it('says which route an AI mouse took, only once it has arrived', async () => {
+    // Cypher ends up on the slowest route here.
+    const requests = await openApp('#seed=taken-13&size=small&routes=3&solverA=mauze-ai-cypher&solverB=none');
+    requests[0].succeed();
+    await vi.waitFor(() => expect(loadingRow().classList.contains('hidden')).toBe(true));
+    while (statusA() !== 'Solved') {
+      expect(routesTaken()).toEqual(['—', '—']);
+      $('#mz-step-forward').click();
+    }
+    expect(routesTaken()).toEqual(['3 of 3', '—']);
+    $('#mz-restart').click();
+    expect(routesTaken()).toEqual(['—', '—']);
   });
 
   it('shows the routes of an imported run, and one route for a file from before there were more', async () => {
@@ -295,6 +317,9 @@ describe('Choosing the number of routes in the app', () => {
     chooseFile('#mz-import-input', new File([run], 'new.json', { type: 'application/json' }));
     await vi.waitFor(() => expect($('#mz-toast').textContent).toContain('Imported "new.json"'));
     expect(chosen()).toEqual(['3']);
+    expect(shortest()).toBe(`${routeLengths.join(' · ')} steps`);
+    $('#mz-skip-end').click();
+    expect(routesTaken()).toEqual(['1 of 3', '—']);
     expect(window.location.hash).toContain('seed=three&size=small&gen=recursive-dfs&routes=3');
   });
 });
