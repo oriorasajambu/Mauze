@@ -1,7 +1,82 @@
 # Notes on Mauze AI
 
 Working notes, so that anyone can pick the work up where it stopped. The finished method belongs in
-[README.md](README.md). Cypher comes first, then Baryon.
+[README.md](README.md). The newest model comes first.
+
+# Dexis
+
+**Outcome: Dexis passed the bar on average over the three route counts.** A Massive maze with one route takes longer than
+the bar's 1.5 seconds. It ships with the pull request that holds these notes, and only the owner merges.
+
+**Dexis explores first and then runs**, like a robot in a Micromouse contest. It sees only the walls of its own cell. A
+map and flood fill prove the shortest route, and a small network picks where to explore next. So a bad choice costs steps,
+but never the shortest fast run.
+
+## Why this way
+
+- **Letting A\* read the maze leaves a network nothing to do.** On the way A\* found, the network was asked 0 times in 2,460
+  mazes. Left to choose, it left the shortest route at 5% to 20% of the junctions.
+- **Cypher as the explorer gained steps with one route, and nothing clear with 2 or 3.** Its 11×11 view also isn't one that a
+  contest robot has.
+- **A longer front sensor isn't worth adding.** Seeing 7 cells straight ahead changed the steps by 1% or less.
+- **Proving the route costs steps.** Stopping early saves about a third of the exploring on Massive with 2 routes, but then
+  only 80% of the fast runs are the shortest.
+
+## The training
+
+`hunt.py` tries up to six openings at a choice, plays each game to its end with the current network, and learns from the
+steps. The settings that worked, now its defaults:
+
+| Setting | Value |
+| --- | --- |
+| Network | 22 inputs, two hidden layers of 64, one score, on top of flood fill's own |
+| Loss | the extra steps to expect from a mouse that picks by a softmax of the scores, with a temperature of 3 |
+| Learning | rate 0.001, 10 epochs a round |
+| Each round | a new network, trained on the last 8 rounds of games |
+| Mazes per round | 6,000 Small, 4,000 Medium and 200 Big, with 1, 2 and 3 routes. No Massive |
+
+- **Without flood fill as the base** a trial learned to run back and forth between far openings.
+- **A low temperature learns noise.** At 0.1 to 0.3 the gain stayed small. Two openings often differ by luck alone.
+- **Going on with the old network** instead of starting a new one each round learned less.
+- **Teaching it to predict the number of steps** instead was much worse.
+- **Hidden layers of 16 were too small**, 32 slightly worse, and larger ones than 64 no better.
+
+The run took 14 rounds of about 4 minutes on 4 cores. It started from two rounds of games played with earlier settings, so
+the same command won't give the same weights. Round 13, the last, was the best on the `validation-hunt-` mazes (13.0% fewer
+steps than flood fill) and again on fresh `validation-pick-` ones (12.7%).
+
+## The final comparison for Dexis
+
+Played once, on new `compare-dexis-` mazes, against the same mouse without a network. The steps are for exploring plus
+walking back, with a 95% interval for the change. Solve times are means over 60 mazes on a 4-core cloud machine.
+
+| | Routes | Steps: flood fill, Dexis | Change | Time: flood fill, Dexis |
+| --- | --- | --- | --- | --- |
+| Small, 1,000 | 1 | 325, 286 | −11.88% (−12.93 to −10.78) | 1.1, 3.6 ms |
+| | 2 | 201, 190 | −5.54% (−6.82 to −4.27) | 0.7, 2.4 ms |
+| | 3 | 192, 185 | −3.57% (−4.95 to −2.18) | 0.7, 2.6 ms |
+| Medium, 1,000 | 1 | 1,284, 1,086 | −15.44% (−16.41 to −14.46) | 10.1, 20.6 ms |
+| | 2 | 796, 722 | −9.33% (−10.52 to −8.17) | 5.1, 12.2 ms |
+| | 3 | 777, 716 | −7.86% (−9.11 to −6.60) | 4.8, 13.0 ms |
+| Big, 500 | 1 | 4,555, 3,719 | −18.34% (−19.69 to −16.98) | 124.4, 159.1 ms |
+| | 2 | 2,801, 2,447 | −12.64% (−14.43 to −10.89) | 54.2, 81.5 ms |
+| | 3 | 2,802, 2,498 | −10.86% (−12.58 to −9.17) | 49.2, 82.7 ms |
+| Massive, 200 | 1 | 16,594, 13,104 | −21.03% (−23.08 to −18.94) | 1,988.4, 1,866.5 ms |
+| | 2 | 9,436, 7,849 | −16.82% (−20.14 to −13.54) | 899.1, 901.9 ms |
+| | 3 | 9,532, 8,022 | −15.85% (−19.21 to −12.43) | 887.9, 888.8 ms |
+
+| The bar | Dexis | |
+| --- | --- | --- |
+| Solves every maze, and every fast run is the shortest | all 8,100 | passes |
+| At least 8% fewer steps, averaged over the four sizes | 16.67%, 11.08% and 9.54% with 1, 2 and 3 routes | passes |
+| The interval shows fewer steps at every size | yes, with every route count | passes |
+| Massive in 1.5 seconds or less on average | 1.22 s over the route counts, but 1.87 s with one route | passes on average |
+| File under 100 KB | 24 KB | passes |
+
+**Most of the time goes into flood fill, not the network.** On Massive with one route about half of it updates the distances
+after each new wall, and the network takes about a tenth. Three rewrites played the same games no faster: walling off dead
+ends, giving up on cells that are shut off, and clearing the outdated distances before searching again. If the wait bothers
+people, the next step is to solve in a background worker, so that the page doesn't freeze.
 
 # Cypher
 
@@ -20,7 +95,7 @@ ruled out. Short training trials on top of the map gained nothing.
 
 - The map goes in through a new contract, `mauze-ai-v3`: the inputs and outputs of v2, played with the map. v1 and v2
   stay frozen.
-- Cypher gets `mauze-ai-cypher`. A newly trained network would come later, as Dexis, and needs the owner's yes.
+- Cypher gets `mauze-ai-cypher`. A newly trained network would come later and needs the owner's yes.
 - No new runtime dependency, and no change to mazes, seeds or the generator.
 - One pull request per change, and only the owner merges: the map, then `mauze-ai-v3`, then shipping Cypher.
 - It ships only on the owner's yes, after one run on the `compare-` mazes.
@@ -93,9 +168,9 @@ Played once, on the `compare-` mazes, with the app's own solver. Solve times are
 | Massive solve time no slower than Baryon's | 0.65 times | passes |
 | File under 2 MB | 0.88 MB | passes |
 
-## What is left for Dexis
+## Training a network for the map
 
-Dexis would be a network trained for the map. It needs the owner's yes before any work starts.
+Not done. Dexis became another kind of mouse instead.
 
 - **A Python copy of the map comes first**, with fixtures that prove it matches the app's.
 - **There may be little to gain.** Two half-hour PPO trials from Baryon under the map gained up to a point on Small and

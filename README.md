@@ -14,10 +14,11 @@ Everything runs on the page. There is no server, and nothing you upload leaves y
 - **Choose 1, 2 or 3 routes to the exit.** Each one has its own length and color. See [below](#several-routes).
 - **Race two mice, or send one alone.** The built-in solvers are A\* (Manhattan distance),
   breadth-first search (BFS) and [Mauze AI](#mauze-ai).
-- **Compare them live:** steps taken, cells explored, backtracks, optimal ratio, route taken and solve time.
+- **Compare them live:** steps taken, cells explored, backtracks, optimal ratio, route taken and solve time. For a mouse
+  that explores first, the search and the fast run are counted apart.
 - **See the maze as a mouse does:** tick Mouse POV, and the cells that mouse hasn't seen go dark. With two mice, pick
-  the one to watch. An AI mouse sees a square around itself, drawn as a colored frame. A\* and BFS only know the cells
-  they have explored. The mice run exactly the same either way.
+  the one to watch. Axion, Baryon and Cypher see a square around themselves, drawn as a colored frame. Dexis, A\* and
+  BFS only know the cells they have explored. The mice run exactly the same either way.
 - **Control playback:** play, pause, step forward, restart, skip to the end, and speeds from 1x to Instant.
 - **Bring your own AI:** drop in a `.safetensors` model and it joins the solver list. See
   [below](#bring-your-own-ai).
@@ -54,21 +55,29 @@ shortest, red for the longest and orange for the one in between. Where routes sh
 They fade once the mice run, and in Mouse POV only the parts that the mouse has seen are drawn.
 
 The panel lists the length of every route in the same colors, and *Route taken* says which one a mouse ended up on, with 1 for the fastest.
-*Optimal ratio* always compares with the fastest. A\* and BFS always find it. An AI mouse walks to the first way in that
-it finds, so it often ends up on a slower one: see the scores with [2 routes](training/RESULTS-2-ROUTES.md) and with
-[3 routes](training/RESULTS-3-ROUTES.md).
+*Optimal ratio* always compares with the fastest. A\* and BFS always find it, and so does Dexis, after a long search.
+Axion, Baryon and Cypher walk to the first way in that they find, so they often end up on a slower one: see the scores
+with [2 routes](training/RESULTS-2-ROUTES.md) and with [3 routes](training/RESULTS-3-ROUTES.md).
 
 ## Mauze AI
 
 Mauze AI is the game's own neural mouse. It sees only the cells around it, the direction of the exit and where
-it has already been, and it walks every step itself. There are three models, and each downloads the first time you
+it has already been, and it walks every step itself. There are four models, and each downloads the first time you
 pick it:
 
 - **Axion** sees 7×7 cells.
 - **Baryon** sees 11×11 cells and wastes fewer steps on average. It takes longer to solve a maze, and it gets stuck a
   little more often on Massive.
 - **Cypher** has the same network as Baryon, and it also remembers every cell it has seen. A fixed rule, not the
-  network, keeps it out of branches that provably don't hold the exit. It wastes the fewest steps of the three.
+  network, keeps it out of branches that provably don't hold the exit. It wastes the fewest steps of these three.
+- **Dexis** plays another game, the one of a Micromouse contest. It sees only the walls of the cell it stands in. It
+  explores until it can prove which route is the shortest, walks back to the start and then runs that route. A small
+  network picks where to explore next, and flood fill, the classic contest rule, does the proof.
+
+**Dexis takes far more steps than Cypher, and that is the point.** Cypher walks to the first way in that it finds. Dexis
+pays for certainty: its fast run is always the shortest route. The panel counts the two apart, as *Search Steps* and
+*Fast Run Steps*. With one route there is nothing better to find, so it shows its worth with 2 or 3. On Massive, solving a
+maze can take Dexis a second or more before playback starts, and longer on a phone.
 
 In the app, the **?** in Solver Arena explains how each of them works. See also [how they score](training/RESULTS.md)
 against A\* and BFS, and [how they are trained](training/README.md).

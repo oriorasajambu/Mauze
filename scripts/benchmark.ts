@@ -138,13 +138,18 @@ An AI mouse sees only the cells around it, 7×7 for Axion and the demo model and
 It walks every step, dead ends and the way back out included. Cypher has Baryon's network, and it also remembers
 every cell it has seen: a fixed rule keeps it out of branches that provably don't hold the exit.
 
+Dexis plays yet another game. It sees only the walls of its own cell, explores until it has proven the shortest route,
+walks back to the start and runs that route. "Steps when solved" counts all three. "Search steps" is exploring plus the
+walk back, and "Fast run steps" is the run alone. The mouse to compare its search with is flood fill, which is not in the
+app: [NOTES.md](NOTES.md) has that comparison.
+
 "Optimal ratio" compares each mouse's effort with the shortest route, not the route it ends up drawing. An
 unsolved maze counts as a ratio of 0. Solve time depends on the machine.
 `
       : `# Mauze AI results with ${routes} routes to the exit
 
 Written by \`npm run benchmark -- --routes ${routes}\`. [RESULTS.md](RESULTS.md) says how to read the numbers. The mazes have the
-same seeds as there, with walls opened until ${routes} routes lead to the exit. None of the mice was trained on such mazes.
+same seeds as there, with walls opened until ${routes} routes lead to the exit. Only Dexis was trained on such mazes.
 
 "Optimal ratio" compares with the fastest route. The routes of a maze are listed by length, averaged over the mazes.
 A mouse that didn't reach the exit counts as one that didn't take the fastest route.
