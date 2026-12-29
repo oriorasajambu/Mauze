@@ -1,0 +1,30 @@
+[
+  {
+    "model": "baryon",
+    "size": "small",
+    "solved": true,
+    "steps": 231,
+    "eventsSha256": "c8486823bf39361adfd4acbbe733f4f084306ae0779f2e744f03611b6d3df24a"
+  },
+  {
+    "model": "baryon",
+    "size": "medium",
+    "solved": true,
+    "steps": 429,
+    "eventsSha256": "39d515cbbb8e8807181d5ec16fd5937f5cf094e8da548d139c69a898a617eef0"
+  },
+  {
+    "model": "baryon",
+    "size": "big",
+    "solved": true,
+    "steps": 1163,
+    "eventsSha256": "c2887d59995abbc1bd0e6afb2616654021cb30ea012091c7c65b0aa33ca26b38"
+  },
+  {
+    "model": "baryon",
+    "size": "massive",
+    "solved": true,
+    "steps": 4685,
+    "eventsSha256": "6776b8fd76bcb447ce1b14a4f8bf78fdb7e964595604fe53e1fa6702c8a2caee"
+  }
+]

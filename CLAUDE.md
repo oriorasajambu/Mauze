@@ -52,8 +52,8 @@ weights of each load on first use, so `solve()` throws until `load()` has finish
   two cells, so change it only with `carveWall` or `carveBetween`. Exported runs store these bytes as they are.
 - **`mauze-ai-v1` is frozen.** People train models against the 257 inputs and the N, E, S, W output order in
   `src/core/ai/contract.ts`. Any change to what a value means needs a new contract version, not an edit.
-  `mauze-ai-v2` is the same with an 11×11 window, so 617 inputs. `tests/v1Runs.test.ts` proves that v1 models
-  still play exactly as before: never re-record its fixture. The
+  `mauze-ai-v2` is the same with an 11×11 window, so 617 inputs, and is frozen too. `tests/frozenRuns.test.ts`
+  proves that the models of both still play exactly as before: never re-record its fixtures. The
   README and the contract window in `controls.ts` describe it too, and `training/mauze_env.py` copies it.
 - **The Python engine copy must match the TypeScript one.** After changing the generator, exit picker, `Rng` or
   observation, run `npm run fixtures` and `pytest training`, then retrain. After editing `mauze_env.py`, delete
