@@ -24,6 +24,9 @@ export type CarveEvent =
       carvedEdges: number;
     };
 
+/** What a mouse that searches first is doing: exploring, walking back to the start, or running the route it found */
+export type MoveLeg = 'explore' | 'return' | 'run';
+
 /**
  * Stream of events emitted by classical and AI solvers for deterministic playback and JSON export.
  */
@@ -47,6 +50,8 @@ export type SolveEvent =
       backtrack: boolean;
       /** The model's action logits [N, E, S, W]. Missing where the map left a single way, so the model was not asked. */
       logits?: [number, number, number, number];
+      /** Only from a mouse that searches first and then runs */
+      leg?: MoveLeg;
     }
   | {
       type: 'backtrack';
