@@ -27,6 +27,14 @@ export type CarveEvent =
 /** What a mouse that searches first is doing: exploring, walking back to the start, or running the route it found */
 export type MoveLeg = 'explore' | 'return' | 'run';
 
+/** What such a mouse chose from, on the first step towards the opening it picked */
+export interface MoveChoice {
+  /** How many openings were worth trying */
+  openings: number;
+  /** The model's score for the one it picked, the lowest of all. Missing without a model, or with a single opening. */
+  score?: number;
+}
+
 /**
  * Stream of events emitted by classical and AI solvers for deterministic playback and JSON export.
  */
@@ -52,6 +60,7 @@ export type SolveEvent =
       logits?: [number, number, number, number];
       /** Only from a mouse that searches first and then runs */
       leg?: MoveLeg;
+      choice?: MoveChoice;
     }
   | {
       type: 'backtrack';

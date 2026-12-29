@@ -4,6 +4,7 @@ import {
   MAUZE_AI_V1,
   MAUZE_AI_V2,
   MAUZE_AI_V3,
+  MAUZE_AI_V4,
   MODEL_CONTRACTS,
   type ModelContract,
   OBS_HEADER_DIM,
@@ -192,20 +193,21 @@ describe('mauze-ai-v1 Observation/Action Contract & Model Compiler', () => {
 });
 
 describe('Choosing a contract', () => {
-  const build = (inputs: number, metadata?: Record<string, string>) =>
+  const build = (inputs: number, metadata?: Record<string, string>, answers = 4) =>
     parseSafetensors(
       serializeSafetensors(
         [
           { name: 'fc1.weight', shape: [8, inputs], data: new Float32Array(8 * inputs) },
-          { name: 'fc2.weight', shape: [4, 8], data: new Float32Array(4 * 8) },
+          { name: 'fc2.weight', shape: [answers, 8], data: new Float32Array(answers * 8) },
         ],
         metadata,
       ),
     );
 
   it('widens the window in mauze-ai-v2 and adds the map in mauze-ai-v3', () => {
-    const narrow = { windowSize: 7, patchCells: 49, observationDim: 257 };
-    const wide = { windowSize: 11, patchCells: 121, observationDim: 617 };
+    const direction = { answerDim: 4, searchesFirst: false };
+    const narrow = { windowSize: 7, patchCells: 49, observationDim: 257, ...direction };
+    const wide = { windowSize: 11, patchCells: 121, observationDim: 617, ...direction };
     expect(MAUZE_AI_V1).toEqual({ version: 'mauze-ai-v1', ...narrow, usesMap: false });
     expect(MAUZE_AI_V2).toEqual({ version: 'mauze-ai-v2', ...wide, usesMap: false });
     expect(MAUZE_AI_V3).toEqual({ version: 'mauze-ai-v3', ...wide, usesMap: true });
@@ -238,14 +240,33 @@ describe('Choosing a contract', () => {
 
   it('takes the contract from the metadata, and v1 when none is named', () => {
     for (const contract of MODEL_CONTRACTS) {
-      const model = compileMauzeAiModel(build(contract.observationDim, { contract: contract.version }));
+      const model = compileMauzeAiModel(build(contract.observationDim, { contract: contract.version }, contract.answerDim));
       expect(model.contract).toBe(contract);
       expect(model.metadata.contractVersion).toBe(contract.version);
     }
     expect(compileMauzeAiModel(build(MAUZE_AI_V1.observationDim)).contract).toBe(MAUZE_AI_V1);
     expect(() => compileMauzeAiModel(build(257, { contract: 'mauze-ai-v9' }))).toThrow(
-      /Unsupported model contract "mauze-ai-v9".*"mauze-ai-v1" or "mauze-ai-v2" or "mauze-ai-v3"/,
+      /Unsupported model contract "mauze-ai-v9".*"mauze-ai-v1" or "mauze-ai-v2" or "mauze-ai-v3" or "mauze-ai-v4"/,
     );
+  });
+
+  it('wants 22 numbers in, one score out and no convolution for mauze-ai-v4', () => {
+    const { version } = MAUZE_AI_V4;
+    expect(MAUZE_AI_V4).toMatchObject({ observationDim: 22, answerDim: 1, windowSize: 1, searchesFirst: true });
+    expect(() => compileMauzeAiModel(build(257, { contract: version }, 1))).toThrow(
+      /"fc1\.weight" expects 257 features.*mauze-ai-v4 provides 22.*would fit mauze-ai-v1/,
+    );
+    expect(() => compileMauzeAiModel(build(22, { contract: version }))).toThrow(
+      /"fc2\.weight" outputs 4 values.*expected a single score for the opening/,
+    );
+    const conv = serializeSafetensors(
+      [
+        { name: 'conv1.weight', shape: [2, OBS_PATCH_CHANNELS, 3, 3], data: new Float32Array(90) },
+        { name: 'head.weight', shape: [1, 22], data: new Float32Array(22) },
+      ],
+      { contract: version },
+    );
+    expect(() => compileMauzeAiModel(parseSafetensors(conv))).toThrow(/"conv1\.weight" has no window to read/);
   });
 
   it('names the tensor and the contract when a shape is wrong', () => {

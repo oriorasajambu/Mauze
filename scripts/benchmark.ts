@@ -51,7 +51,14 @@ const contenders = [
 
 const whole = (value: number) => Math.round(value).toLocaleString('en-US');
 
-function summarise(label: string, runs: SolverRunOutput[], tookFastest: number): string {
+/** The steps of the search and of the fast run, for a mouse that makes both. Any other mouse makes a single run. */
+function legCells(solved: SolverRunOutput[]): string[] {
+  const legs = solved.flatMap(({ metrics }) => metrics.legSteps ?? []);
+  if (legs.length === 0) return ['—', '—'];
+  return [mean(legs.map((leg) => leg.explore + leg.return)), mean(legs.map((leg) => leg.run))].map(whole);
+}
+
+function summarise(label: string, runs: SolverRunOutput[], tookFastest: number, hasSearcher: boolean): string {
   const solved = runs.filter((run) => run.metrics.solved);
   const stoppedBy = (reason: string) =>
     runs.filter((run) => run.modelMeta?.terminationReason === reason).length;
@@ -61,6 +68,7 @@ function summarise(label: string, runs: SolverRunOutput[], tookFastest: number):
     String(stoppedBy('loop-detected')),
     String(stoppedBy('step-limit')),
     solved.length > 0 ? whole(mean(solved.map((run) => run.metrics.stepsTaken))) : 'none',
+    ...(hasSearcher ? legCells(solved) : []),
     whole(mean(runs.map((run) => run.metrics.cellsExplored))),
     `${(100 * mean(runs.map((run) => run.metrics.optimalPathRatio))).toFixed(1)}%`,
     ...(routes === 1 ? [] : [`${((100 * tookFastest) / runs.length).toFixed(1)}%`]),
@@ -69,12 +77,13 @@ function summarise(label: string, runs: SolverRunOutput[], tookFastest: number):
   return `| ${cells.join(' | ')} |`;
 }
 
-const columns = [
+const columnsFor = (hasSearcher: boolean) => [
   'Mouse',
   'Solved',
   'Stopped by loop guard',
   'Stopped by step cap',
   'Steps when solved',
+  ...(hasSearcher ? ['Search steps', 'Fast run steps'] : []),
   'Cells explored',
   'Optimal ratio',
   ...(routes === 1 ? [] : ['Took the fastest route']),
@@ -98,6 +107,8 @@ for (const preset of Object.values(MAZE_SIZE_PRESETS)) {
     });
   }
 
+  const hasSearcher = runs.some(([first]) => first.metrics.legSteps);
+  const columns = columnsFor(hasSearcher);
   const averages = Array.from({ length: routes }, (_, i) => whole(mean(lengths.map((each) => each[i]))));
   const described = routes === 1 ? `shortest route ${averages[0]}` : `routes of ${averages.join(' · ')}`;
   sections.push(
@@ -108,7 +119,7 @@ for (const preset of Object.values(MAZE_SIZE_PRESETS)) {
       '',
       `| ${columns.join(' | ')} |`,
       `|${' --- |'.repeat(columns.length)}`,
-      ...contenders.map(({ label }, c) => summarise(label, runs[c], tookFastest[c])),
+      ...contenders.map(({ label }, c) => summarise(label, runs[c], tookFastest[c], hasSearcher)),
     ].join('\n'),
   );
   console.log(`${sections.at(-1)}\n`);

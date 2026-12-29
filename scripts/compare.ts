@@ -7,6 +7,11 @@
  *   npm run compare -- axion.safetensors try.safetensors --routes 3    # mazes with 3 routes to the exit
  *   npm run compare -- axion.safetensors final.safetensors --prefix compare
  *
+ * Models that explore first and then run (`mauze-ai-v4`) are compared by the steps of their search, and only with each
+ * other. The name `flood-fill` stands for the mouse without a model that they have to beat:
+ *
+ *   npm run compare -- flood-fill dexis.safetensors --routes 2
+ *
  * The `compare-` mazes are for the final decision only. Tuning on them would make them useless for it.
  */
 import { fork } from 'node:child_process';
@@ -18,6 +23,7 @@ import {
   type CompareJob,
   type CompareResult,
   type MazeOutcome,
+  bootstrapChange,
   bootstrapInterval,
   loadModel,
   mean,
@@ -26,8 +32,11 @@ import {
 import { buildSeededRoutes } from './seededMaze';
 
 const MAZES: Record<MazeSizeKey, number> = { small: 4000, medium: 4000, big: 2000, massive: 2000 };
+/** For mice that search first. They take longer, and a run of theirs is made for each number of routes. */
+const SEARCH_MAZES: Record<MazeSizeKey, number> = { small: 1000, medium: 1000, big: 500, massive: 200 };
 const MAZES_PER_JOB = 20;
-const PREFIXES = ['validation', 'benchmark', 'compare'];
+/** One of these, alone or with a name of its own behind it, such as `compare-dexis` for mazes nothing has used yet */
+const PREFIX = /^(validation|benchmark|compare)(-[a-z0-9]+)?$/;
 
 const { values: options, positionals: files } = parseArgs({
   allowPositionals: true,
@@ -48,14 +57,20 @@ function wholeNumber(name: string, value: string): number {
 }
 
 if (files.length === 0) throw new Error('Name at least one .safetensors file. The first is the baseline.');
-if (!PREFIXES.includes(options.prefix)) throw new Error(`--prefix must be one of: ${PREFIXES.join(', ')}.`);
+const models = await Promise.all(files.map(loadModel));
+const sampleMaze = buildSeededRoutes('sample', MAZE_SIZE_PRESETS.small, 1);
+const searchers = models.filter((model) => model.solve(sampleMaze).metrics.legSteps);
+if (searchers.length > 0 && searchers.length < models.length) {
+  throw new Error('Mice that search first and then run can only be compared with each other.');
+}
+if (!PREFIX.test(options.prefix)) throw new Error('--prefix must start with validation, benchmark or compare.');
 const { prefix } = options;
 const routes = routeCount(options.routes);
 const workerCount = wholeNumber('workers', options.workers);
 const timedMazes = wholeNumber('timed', options.timed);
 const presets = Object.values(MAZE_SIZE_PRESETS);
 const mazeCount = (size: MazeSizeKey) =>
-  options.mazes === undefined ? MAZES[size] : wholeNumber('mazes', options.mazes);
+  options.mazes === undefined ? (searchers.length > 0 ? SEARCH_MAZES : MAZES)[size] : wholeNumber('mazes', options.mazes);
 
 function runWorkers(jobs: CompareJob[], onResult: (result: CompareResult) => void): Promise<void[]> {
   return Promise.all(
@@ -113,16 +128,48 @@ await runWorkers(jobs, ({ job, outcomes: played }) => {
   played.forEach((list, m) => list.forEach((outcome, i) => (outcomes[job.size][m][job.from + i] = outcome)));
 });
 
-const models = await Promise.all(files.map(loadModel));
 const labels = files.map((file) => basename(file, '.safetensors'));
 const points = (value: number) => (100 * value).toFixed(2);
 const signed = (value: number) => `${value > 0 ? '+' : ''}${points(value)}`;
 const averageDifference = files.map(() => 0);
 
-for (const { key: size, label, width, height } of presets) {
-  const played = outcomes[size];
-  const times = timeModels(models, size);
-  const rows = played.map((runs, m) => {
+const COLUMNS = searchers.length
+  ? ['Model', 'Solved', 'Shortest fast run', 'Explored', 'Walked back', 'Both', 'Change (95% interval)', 'Solve time']
+  : [
+      'Model',
+      'Solved',
+      'Stopped by loop guard',
+      'Stopped by step cap',
+      'Steps when solved',
+      'Optimal ratio',
+      'Difference in points (95% interval)',
+      'Solve time',
+    ];
+const whole = (value: number) => Math.round(value).toLocaleString('en-US');
+
+/** The rows for mice that search first and then run */
+function searchRows(played: MazeOutcome[][], times: number[]) {
+  const searches = played.map((runs) => runs.map(({ search }) => search!));
+  const searchSteps = searches.map((runs) => runs.map(({ explored, walkedBack }) => explored + walkedBack));
+  return searches.map((runs, m) => {
+    const change = bootstrapChange(searchSteps[m], searchSteps[0]);
+    averageDifference[m] += change.mean / presets.length;
+    return [
+      labels[m],
+      `${played[m].filter((run) => run.reason === 'solved').length} / ${runs.length}`,
+      runs.filter(({ isShortest }) => isShortest).length,
+      whole(mean(runs.map(({ explored }) => explored))),
+      whole(mean(runs.map(({ walkedBack }) => walkedBack))),
+      whole(mean(searchSteps[m])),
+      m === 0 ? 'baseline' : `${signed(change.mean)}% (${signed(change.low)}% to ${signed(change.high)}%)`,
+      `${times[m].toFixed(1)} ms`,
+    ];
+  });
+}
+
+/** The rows for mice that make a single run */
+function runRows(played: MazeOutcome[][], times: number[]) {
+  return played.map((runs, m) => {
     const solved = runs.filter((run) => run.reason === 'solved');
     const stoppedBy = (reason: string) => runs.filter((run) => run.reason === reason).length;
     const difference = bootstrapInterval(runs.map((run, i) => run.ratio - played[0][i].ratio));
@@ -132,23 +179,29 @@ for (const { key: size, label, width, height } of presets) {
       `${solved.length} / ${runs.length}`,
       stoppedBy('loop-detected'),
       stoppedBy('step-limit'),
-      solved.length > 0 ? Math.round(mean(solved.map((run) => run.steps))).toLocaleString('en-US') : 'none',
+      solved.length > 0 ? whole(mean(solved.map((run) => run.steps))) : 'none',
       `${points(mean(runs.map((run) => run.ratio)))}%`,
       m === 0 ? 'baseline' : `${signed(difference.mean)} (${signed(difference.low)} to ${signed(difference.high)})`,
       `${times[m].toFixed(1)} ms`,
     ];
   });
+}
+
+for (const { key: size, label, width, height } of presets) {
+  const times = timeModels(models, size);
+  const rows = (searchers.length ? searchRows : runRows)(outcomes[size], times);
   console.log(
     [
       `## ${label} (${width}×${height})`,
       '',
-      '| Model | Solved | Stopped by loop guard | Stopped by step cap | Steps when solved | Optimal ratio | Difference in points (95% interval) | Solve time |',
-      '| --- | --- | --- | --- | --- | --- | --- | --- |',
+      `| ${COLUMNS.join(' | ')} |`,
+      `|${' --- |'.repeat(COLUMNS.length)}`,
       ...rows.map((row) => `| ${row.join(' | ')} |`),
       '',
     ].join('\n'),
   );
 }
 labels.slice(1).forEach((label, i) => {
-  console.log(`${label}: ${signed(averageDifference[i + 1])} points on average over the four sizes.`);
+  const unit = searchers.length ? '% search steps' : ' points';
+  console.log(`${label}: ${signed(averageDifference[i + 1])}${unit} on average over the four sizes.`);
 });

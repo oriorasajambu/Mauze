@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildSeededRoutes } from '../scripts/seededMaze';
 import { ExploreMap, type Opening } from '../src/core/ai/exploreMap';
 import { HopefulDistances, UNREACHABLE } from '../src/core/ai/hopefulDistances';
+import { type OpeningChooser, chooseByFloodFill } from '../src/core/ai/openingChoice';
 import type { SolveEvent } from '../src/core/events';
 import {
   ALL_WALLS,
@@ -22,7 +23,7 @@ import {
 import { createRng } from '../src/core/rng';
 import { ROUTE_COUNTS } from '../src/core/routes';
 import type { SolverRunInput, SolverRunOutput } from '../src/core/solvers/registry';
-import { type OpeningChooser, chooseByFloodFill, createHuntSolverPlugin } from '../src/core/solvers/huntSolver';
+import { createHuntSolverPlugin } from '../src/core/solvers/huntSolver';
 
 function createHunter(chooseOpening: OpeningChooser) {
   return createHuntSolverPlugin({
@@ -38,7 +39,7 @@ function createHunter(chooseOpening: OpeningChooser) {
 /** Any choice must lead to the same proof, so this one is as poor as it gets. */
 function createRandomChooser(seed: string): OpeningChooser {
   const rng = createRng(seed);
-  return (openings) => rng.pick(openings);
+  return (openings) => ({ opening: rng.pick(openings) });
 }
 
 type Move = Extract<SolveEvent, { type: 'move' }>;
@@ -148,9 +149,11 @@ describe('Flood fill', () => {
     stepsFromMouse: 1,
     stepsFromStart: 1,
     hopefulStepsToExit: 10,
+    possibleSaving: 0,
     ...details,
   });
-  const mouse = { cell: 0, heading: E };
+  const mouse = { cell: 0, heading: E, steps: 0 };
+  const pick = (openings: Opening[]) => chooseByFloodFill(openings, mouse, new ExploreMap(createMazeGrid(4, 4), 0, 15)).opening;
 
   it('takes the shortest hopeful way, then the nearest opening, then the one straight ahead', () => {
     const far = opening({ stepsFromMouse: 5, hopefulStepsToExit: 4 });
@@ -159,10 +162,10 @@ describe('Flood fill', () => {
     const nearElsewhere = opening({ stepsFromMouse: 1, hopefulStepsToExit: 8, dir: E, cell: 7 });
     const worse = opening({ stepsFromMouse: 1, hopefulStepsToExit: 9 });
 
-    expect(chooseByFloodFill([worse, far], mouse)).toBe(far);
-    expect(chooseByFloodFill([far, near], mouse)).toBe(near);
-    expect(chooseByFloodFill([near, nearElsewhere, nearAhead], mouse)).toBe(nearAhead);
-    expect(chooseByFloodFill([near, nearElsewhere], mouse)).toBe(near);
+    expect(pick([worse, far])).toBe(far);
+    expect(pick([far, near])).toBe(near);
+    expect(pick([near, nearElsewhere, nearAhead])).toBe(nearAhead);
+    expect(pick([near, nearElsewhere])).toBe(near);
   });
 });
 
@@ -203,7 +206,7 @@ describe('The map of an exploring mouse', () => {
       const choose = createRandomChooser(`map-${i}`);
       const visited = new Set([start]);
       let cell = start;
-      map.enter(cell);
+      map.enter(cell, 0);
 
       while (!map.exitFound) {
         const openings = map.openingsWorthTrying(cell);
@@ -211,14 +214,14 @@ describe('The map of an exploring mouse', () => {
         expect(names.sort()).toEqual(plainOpenings(maze, visited, exit).sort());
 
         const toExit = plainHopefulSteps(maze, visited, exit);
-        const chosen = choose(openings, { cell, heading: null });
+        const { opening: chosen } = choose(openings, { cell, heading: null, steps: 0 }, map);
         const path = map.pathThrough(chosen);
         for (const opening of openings) expect(opening.hopefulStepsToExit).toBe(toExit[opening.beyond]);
         expect(path).toHaveLength(chosen.stepsFromMouse);
 
         cell = chosen.beyond;
         visited.add(cell);
-        map.enter(cell);
+        map.enter(cell, 0);
       }
     }
   });

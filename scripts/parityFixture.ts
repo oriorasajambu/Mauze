@@ -3,7 +3,7 @@
  * that the Python copy used for training sees exactly the same thing. `npm run fixtures`
  * writes them, and `tests/parity.test.ts` fails if they fall behind the engine.
  */
-import { MODEL_CONTRACTS, encodeMauzeObservation } from '../src/core/ai/contract';
+import { WINDOW_CONTRACTS, encodeMauzeObservation } from '../src/core/ai/contract';
 import { MAZE_SIZE_PRESETS, getAccessibleNeighbors } from '../src/core/maze';
 import { uint8ArrayToBase64 } from '../src/ui/exportRun';
 import { buildSeededMaze } from './seededMaze';
@@ -29,7 +29,7 @@ export function buildParityFixture() {
       if (step % RECORD_EVERY === 0) {
         const prevCell = step === 0 ? -1 : walk[step - 1];
         const state = { maze, currentCell, prevCell, exitCell: exit, visitCounts };
-        for (const contract of MODEL_CONTRACTS) {
+        for (const contract of WINDOW_CONTRACTS) {
           const values = Array.from(encodeMauzeObservation(state, contract));
           observations.push({ contract: contract.version, step, values });
         }

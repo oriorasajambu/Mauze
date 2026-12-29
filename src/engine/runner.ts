@@ -1,4 +1,4 @@
-import type { CarveEvent, MoveLeg, SolveEvent } from '../core/events';
+import type { CarveEvent, MoveChoice, MoveLeg, SolveEvent } from '../core/events';
 import {
   ALL_WALLS,
   type DirectionBit,
@@ -54,6 +54,8 @@ export interface MouseTrackState {
   parents: Int32Array;
   /** What a mouse that searches first is doing now. Null for every other mouse. */
   leg: MoveLeg | null;
+  /** What it chose from on its way to the opening it is walking to */
+  lastChoice: MoveChoice | null;
   /** The way from Start to the mouse. On the fast run it holds only that run, not the search before it. */
   activeTrail: number[];
   lastLogits: [number, number, number, number] | null;
@@ -421,6 +423,7 @@ export class Runner {
       seen: new Uint8Array(total),
       parents,
       leg: output.metrics.legSteps ? 'explore' : null,
+      lastChoice: null,
       activeTrail: [this.session.startIndex],
       lastLogits: null,
       onlyWayLeft: false,
@@ -462,6 +465,7 @@ export class Runner {
     track.frontier.fill(0);
     track.parents.fill(-1);
     track.leg = track.finalMetrics.legSteps ? 'explore' : null;
+    track.lastChoice = null;
     track.activeTrail = [this.session.startIndex];
     track.lastLogits = null;
     track.onlyWayLeft = false;
@@ -697,6 +701,8 @@ export class Runner {
               track.activeTrail.push(ev.to);
             }
             track.leg = ev.leg;
+            if (ev.choice) track.lastChoice = ev.choice;
+            else if (ev.leg !== 'explore') track.lastChoice = null;
             if (track.liveMetrics.legSteps) track.liveMetrics.legSteps[ev.leg]++;
           }
 

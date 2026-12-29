@@ -4,11 +4,13 @@ import {
   encodeMauzeObservation,
   selectMaskedAction,
 } from '../ai/contract';
-import type { CompiledMauzeModel } from '../ai/inference';
+import type { AiModelMetadata, CompiledMauzeModel } from '../ai/inference';
 import { MazeMap } from '../ai/mazeMap';
+import { createModelChooser } from '../ai/openingChoice';
 import type { SolveEvent } from '../events';
 import { ALL_WALLS, type DirectionBit, neighborIndex } from '../maze';
 import type { MazeSolverPlugin, SolverRunInput, SolverRunOutput } from './astar';
+import { createHuntSolverPlugin } from './huntSolver';
 
 export type AiTerminationReason = 'solved' | 'loop-detected' | 'step-limit' | 'trapped';
 
@@ -22,10 +24,16 @@ export interface SafetensorsSolverOptions {
   loopEdgeRepeatThreshold?: number;
 }
 
+/** What a recorded run says about the model that played it */
+function recordedMetadata({ ignoredAuxiliaryTensors: _, ...metadata }: AiModelMetadata): Record<string, unknown> {
+  return metadata;
+}
+
 /**
  * Create a pluggable `MazeSolverPlugin` backed by a compiled `.safetensors` neural policy.
  * Enforces invalid-wall logit masking, a step-limit cap, and directed-edge stagnation loop detection.
  * If the model's contract asks for a map, it also keeps the mouse out of the ways the map rules out.
+ * A model whose contract searches first plays the mouse of `huntSolver.ts`, which needs none of these guards.
  */
 export function createSafetensorsSolverPlugin(
   model: CompiledMauzeModel,
@@ -36,18 +44,27 @@ export function createSafetensorsSolverPlugin(
   const name = options.displayName ?? `AI · ${cleanFile}`;
   const shortName = options.shortName ?? cleanFile;
   const loopThreshold = options.loopEdgeRepeatThreshold ?? 4;
-
-  return {
+  const details = {
     id: options.solverId,
     name,
     shortName,
     category: 'ai',
     description: `Client-side .safetensors model (${metadata.architecture}, ${metadata.parameterCount.toLocaleString()} params).`,
-    config: {
-      contract: metadata.contractVersion,
-      activation: metadata.activation,
-      loopThreshold,
-    },
+  } as const;
+  const config = { contract: metadata.contractVersion, activation: metadata.activation };
+
+  if (contract.searchesFirst) {
+    return createHuntSolverPlugin({
+      ...details,
+      config,
+      chooseOpening: createModelChooser(model),
+      modelMeta: recordedMetadata(metadata),
+    });
+  }
+
+  return {
+    ...details,
+    config: { ...config, loopThreshold },
 
     solve(input: SolverRunInput): SolverRunOutput {
       const { maze, start, exit, shortestPathLength } = input;
@@ -205,18 +222,9 @@ export function createSafetensorsSolverPlugin(
           solveTimeMs,
         },
         modelMeta: {
-          contractVersion: metadata.contractVersion,
-          filename: metadata.filename,
-          byteSize: metadata.byteSize,
-          architecture: metadata.architecture,
-          activation: metadata.activation,
-          dtypes: metadata.dtypes,
-          parameterCount: metadata.parameterCount,
-          policyParameterCount: metadata.policyParameterCount,
-          tensorShapes: metadata.tensorShapes,
+          ...recordedMetadata(metadata),
           stepLimitCap: stepCap,
           terminationReason,
-          ...(metadata.headerMetadata ? { headerMetadata: metadata.headerMetadata } : {}),
         },
       };
     },
