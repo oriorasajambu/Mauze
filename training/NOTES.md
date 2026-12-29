@@ -1,11 +1,77 @@
-# Notes on training Baryon
+# Notes on Mauze AI
+
+Working notes, so that anyone can pick the work up where it stopped. The finished method belongs in
+[README.md](README.md). Cypher comes first, then Baryon.
+
+# Cypher
+
+**Cypher is Baryon's network, unchanged, plus a map.** The app remembers every cell the mouse has seen and keeps it out
+of branches that provably don't hold the exit. Nothing is trained for it.
+
+## Why a map
+
+Baryon forgets a cell once it leaves the window. 53% to 68% of its wasted steps were in branches that a map would have
+ruled out. Short training trials on top of the map gained nothing.
+
+## Fixed, not to be reopened
+
+- The map goes in through a new contract, `mauze-ai-v3`: the inputs and outputs of v2, played with the map. v1 and v2
+  stay frozen.
+- Cypher gets `mauze-ai-cypher`. A newly trained network would come later, as Dexis, and needs the owner's yes.
+- No new runtime dependency, and no change to mazes, seeds or the generator.
+- One pull request per change, and only the owner merges: the map, then `mauze-ai-v3`, then shipping Cypher.
+- It ships only on the owner's yes, after one run on the `compare-` mazes.
+
+**The bar, against Baryon:**
+
+- At least as many mazes solved at every size.
+- A mean ratio at least 10 points higher averaged over the four sizes, with the 95% interval above zero at every size.
+- A mean Massive solve time no slower on the same machine, and a file under 2 MB.
+
+## How the map works
+
+`src/core/ai/mazeMap.ts` has the rule. In short:
+
+- The known cells that the mouse could walk to are a tree. A door is an opening from that tree to an unseen cell.
+- A flood from the exit runs through everything outside the tree and stops only at walls the mouse has seen. A door that
+  it cannot reach is closed for good.
+- A direction is allowed while an open door lies that way. Once the exit is in the tree, only the way to it is allowed.
+- With one way left the app doesn't ask the network, so that move has no scores.
+
+**It needs mazes without loops.** With loops, a closed door could still lead to the exit by another way.
+
+**Training for v3 needs a Python copy of the map first.** Only the observation is copied so far, and that is v2's.
+
+## Checks
+
+- The map agrees with a slow, plain version of the rule at every step of about 400,000, on routes that also go where the
+  map says not to.
+- The step counts match those of the research version exactly, in total over the first `cypher-final-<size>-` mazes:
+
+| | Small, 100 | Medium, 50 | Big, 20 | Massive, 10 |
+| --- | --- | --- | --- | --- |
+| Baryon | 14,533 | 30,777 | 36,635 | 88,797 |
+| Cypher | 11,515 | 23,931 | 28,687 | 56,207 |
+
+- On the `validation-` mazes, with solve times from a 4-core cloud machine:
+
+| | Solved, Baryon | Solved, Cypher | Ratio, Baryon | Ratio, Cypher | Difference in points | Time, Baryon | Time, Cypher |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Small, 4,000 | 4,000 | 4,000 | 75.23% | 88.51% | +13.27 (+12.84 to +13.71) | 20.0 ms | 4.5 ms |
+| Medium, 4,000 | 3,996 | 4,000 | 68.65% | 81.08% | +12.42 (+12.08 to +12.77) | 68.9 ms | 32.2 ms |
+| Big, 2,000 | 1,995 | 2,000 | 62.63% | 76.96% | +14.33 (+13.83 to +14.85) | 231.0 ms | 111.0 ms |
+| Massive, 2,000 | 1,984 | 2,000 | 57.39% | 73.80% | +16.41 (+15.86 to +16.99) | 819.0 ms | 586.1 ms |
+
+That is 14.11 points more on average.
+
+**The flood is most of the map's cost.** On Massive it visits about 7,700 cells a step. Written with the usual grid
+helpers it made Cypher slower than Baryon there, so it uses plain arrays.
+
+# Baryon
 
 **Outcome: no model passed the bar.** The best one, D, gained 1.8 points where 3 were asked for, and solved fewer
 Massive mazes than Axion. The owner saw the table and chose to ship D as Baryon anyway, on 29 December 2026. See
 "The final comparison" at the end.
-
-Working notes, so that anyone can pick the work up where it stopped. The finished method belongs in
-[README.md](README.md).
 
 ## The brief
 

@@ -165,4 +165,4 @@ come from mazes the model never saw.
 | `ppo.py`, `ppo_rollout.py` | The PPO stage, and the runs it learns from |
 | `trim.py` | Removes features that never switch on |
 | `test_*.py`, `fixtures/` | Proof that the Python copy matches the app |
-| `NOTES.md` | Settings, measurements and decisions on the way to Baryon |
+| `NOTES.md` | Settings, measurements and decisions on the way to Baryon and Cypher |

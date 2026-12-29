@@ -1173,33 +1173,25 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     }
 
     // Update live per-step AI logits strip if active
-    const logitsA = trackA.lastLogits;
-    const logitsB = trackB ? trackB.lastLogits : null;
-    if (logitsA || logitsB) {
-      this.logitsPanel.classList.remove('hidden');
-      if (logitsA) {
-        this.logitsRowA.classList.remove('hidden');
-        this.logitsRowA.classList.add('flex');
-        this.logitsValuesA.textContent = this.formatLogitsTuple(logitsA);
-      } else {
-        this.logitsRowA.classList.add('hidden');
-        this.logitsRowA.classList.remove('flex');
-      }
-      if (logitsB) {
-        this.logitsRowB.classList.remove('hidden');
-        this.logitsRowB.classList.add('flex');
-        this.logitsValuesB.textContent = this.formatLogitsTuple(logitsB);
-      } else {
-        this.logitsRowB.classList.add('hidden');
-        this.logitsRowB.classList.remove('flex');
-      }
-    } else {
-      this.logitsPanel.classList.add('hidden');
-    }
+    const logitsA = this.formatLogits(trackA);
+    const logitsB = trackB ? this.formatLogits(trackB) : null;
+    this.logitsPanel.classList.toggle('hidden', !logitsA && !logitsB);
+    this.showLogitsRow(this.logitsRowA, this.logitsValuesA, logitsA);
+    this.showLogitsRow(this.logitsRowB, this.logitsValuesB, logitsB);
   }
 
-  private formatLogitsTuple(logits: [number, number, number, number]): string {
-    return `N:${logits[0].toFixed(2)} E:${logits[1].toFixed(2)} S:${logits[2].toFixed(2)} W:${logits[3].toFixed(2)}`;
+  private showLogitsRow(row: HTMLElement, values: HTMLElement, text: string | null): void {
+    row.classList.toggle('hidden', !text);
+    row.classList.toggle('flex', Boolean(text));
+    if (text) values.textContent = text;
+  }
+
+  /** What the panel says about a mouse's last move, or null for a mouse without a model. */
+  private formatLogits({ lastLogits, onlyWayLeft }: MouseTrackState): string | null {
+    if (onlyWayLeft) return 'Only one way left';
+    if (!lastLogits) return null;
+    const [n, e, s, w] = lastLogits.map((logit) => logit.toFixed(2));
+    return `N:${n} E:${e} S:${s} W:${w}`;
   }
 
   private setColumnMuted(muted: boolean): void {

@@ -12,8 +12,8 @@ import {
 } from '../maze';
 
 /**
- * What a Mauze AI model sees and answers. Every contract has the same layout and differs only in how wide
- * the window around the mouse is. The input is a flat Float32Array: 12 leading values, then a
+ * What a Mauze AI model sees and answers. Every contract has the same layout. They differ only in how wide the
+ * window around the mouse is, and in whether the app keeps a map for the mouse. The input is a flat Float32Array: 12 leading values, then a
  * [5, window, window] patch for 2D CNN models:
  *
  *   [0..4)   Local wall mask at current cell [N, E, S, W] (1.0 = wall present, 0.0 = open)
@@ -25,6 +25,8 @@ import {
  *              Plane 4:     Visit saturation (min(1.0, visits * 0.25) in-bounds, 1.0 OOB)
  *
  * Action Tensor: Float32Array of length 4 mapped to [N, E, S, W] with invalid-wall masking.
+ * With a map, the app also masks every direction that the map proves cannot lead to the exit (`mazeMap.ts`), and
+ * asks the model only where more than one is left.
  */
 
 export const OBS_HEADER_DIM = 12 as const;
@@ -38,17 +40,23 @@ export interface ModelContract {
   readonly patchCells: number;
   /** Length of the whole observation */
   readonly observationDim: number;
+  /** The app remembers every cell the mouse has seen and keeps it out of proven dead ends */
+  readonly usesMap: boolean;
 }
 
-function defineContract(version: string, windowSize: number): ModelContract {
+function defineContract(version: string, windowSize: number, { usesMap = false } = {}): ModelContract {
   const patchCells = windowSize * windowSize;
-  return { version, windowSize, patchCells, observationDim: OBS_HEADER_DIM + OBS_PATCH_CHANNELS * patchCells };
+  const observationDim = OBS_HEADER_DIM + OBS_PATCH_CHANNELS * patchCells;
+  return { version, windowSize, patchCells, observationDim, usesMap };
 }
 
 /** Frozen. A model file that names no contract follows this one. */
 export const MAUZE_AI_V1 = defineContract('mauze-ai-v1', 7);
+/** Frozen */
 export const MAUZE_AI_V2 = defineContract('mauze-ai-v2', 11);
-export const MODEL_CONTRACTS: readonly ModelContract[] = [MAUZE_AI_V1, MAUZE_AI_V2];
+/** The inputs and outputs of `mauze-ai-v2`, played with a map */
+export const MAUZE_AI_V3 = defineContract('mauze-ai-v3', 11, { usesMap: true });
+export const MODEL_CONTRACTS: readonly ModelContract[] = [MAUZE_AI_V1, MAUZE_AI_V2, MAUZE_AI_V3];
 
 export const ACTION_DIM = 4 as const;
 export const ACTION_DIRECTIONS: readonly [DirectionBit, DirectionBit, DirectionBit, DirectionBit] = [
@@ -172,13 +180,14 @@ function roundLogit(v: number): number {
 }
 
 /**
- * Apply invalid-wall masking to raw [N, E, S, W] logits and pick the highest-scoring open direction.
- * Returns null only if the cell is completely sealed on all 4 sides.
+ * Apply invalid-wall masking to raw [N, E, S, W] logits and pick the highest-scoring open direction among
+ * `allowed`, given as wall bits added together. Returns null only if none of those is open.
  */
 export function selectMaskedAction(
   maze: MazeGrid,
   cellIndex: number,
   rawLogits: Float32Array | readonly number[],
+  allowed: number = ALL_WALLS,
 ): MaskedActionDecision | null {
   const roundedLogits: [number, number, number, number] = [
     roundLogit(rawLogits[0]),
@@ -192,8 +201,8 @@ export function selectMaskedAction(
 
   for (let d = 0; d < DIRECTIONS.length; d++) {
     const dir = DIRECTIONS[d];
-    if (!canMove(maze, cellIndex, dir)) {
-      continue; // Invalid wall masked to -Infinity
+    if ((allowed & dir) === 0 || !canMove(maze, cellIndex, dir)) {
+      continue; // Masked to -Infinity
     }
     const raw = rawLogits[d];
     const score = Number.isFinite(raw) ? raw : -1e9;

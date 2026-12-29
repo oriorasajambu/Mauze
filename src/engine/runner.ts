@@ -49,6 +49,8 @@ export interface MouseTrackState {
   parents: Int32Array;
   activeTrail: number[];
   lastLogits: [number, number, number, number] | null;
+  /** The last move was the only one the AI mouse's map allowed, so there are no logits for it */
+  onlyWayLeft: boolean;
   modelMeta?: Record<string, unknown>;
   completed: boolean;
   solved: boolean;
@@ -410,6 +412,7 @@ export class Runner {
       parents,
       activeTrail: [this.session.startIndex],
       lastLogits: null,
+      onlyWayLeft: false,
       modelMeta: output.modelMeta,
       completed: false,
       solved: false,
@@ -436,6 +439,7 @@ export class Runner {
     track.parents.fill(-1);
     track.activeTrail = [this.session.startIndex];
     track.lastLogits = null;
+    track.onlyWayLeft = false;
     track.completed = false;
     track.solved = false;
     track.liveMetrics = {
@@ -665,9 +669,8 @@ export class Runner {
             }
           }
 
-          if (ev.logits) {
-            track.lastLogits = ev.logits;
-          }
+          track.lastLogits = ev.logits ?? null;
+          track.onlyWayLeft = !ev.logits;
 
           const dir = directionBetween(width, ev.from, ev.to);
           if (dir !== null) {
