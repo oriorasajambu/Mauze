@@ -14,7 +14,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from mauze_env import ACTION_DIM, DX, DY, HEADER_DIM, WINDOW, obs_dim
+from mauze_env import ACTION_DIM, DX, DY, HEADER_DIM, WINDOW, obs_dim, window_radius
 
 # The eight symmetries of a square, as matrices acting on (dx, dy).
 _TURN = np.array([[0, -1], [1, 0]])
@@ -91,6 +91,34 @@ class SymmetricPolicy(nn.Module):
             (w1, self.hidden.bias.repeat_interleave(ORDER)),
             (w2, torch.zeros(outputs)),
         ]
+
+    @classmethod
+    def from_dense(cls, layers: list[tuple[torch.Tensor, torch.Tensor]]) -> SymmetricPolicy:
+        """Rebuild the shared weights from an exported file. The first of every eight units holds them as they are."""
+        (w0, b0), (w1, b1), (w2, _) = layers
+        first, second = w0.shape[0] // ORDER, w1.shape[0] // ORDER
+        network = cls((first, second), window=2 * window_radius(w0.shape[1]) + 1)
+        with torch.no_grad():
+            network.input.weight.copy_(w0[::ORDER])
+            network.input.bias.copy_(b0[::ORDER])
+            network.hidden.weight.copy_(w1[::ORDER])
+            network.hidden.bias.copy_(b1[::ORDER])
+            network.output.copy_(w2.T[::ORDER])
+        for (weight, bias), (tied_weight, tied_bias) in zip(layers, network.dense()):
+            if not (torch.allclose(weight, tied_weight, atol=1e-4) and torch.allclose(bias, tied_bias, atol=1e-4)):
+                raise ValueError("The weights of this model are not tied over the symmetries of a square.")
+        return network
+
+    def keep(self, first: torch.Tensor, second: torch.Tensor) -> SymmetricPolicy:
+        """A copy with only some of the shared features of each hidden layer, chosen by two masks."""
+        network = SymmetricPolicy((int(first.sum()), int(second.sum())), self.window)
+        with torch.no_grad():
+            network.input.weight.copy_(self.input.weight[first])
+            network.input.bias.copy_(self.input.bias[first])
+            network.hidden.weight.copy_(self.hidden.weight[second][:, first.repeat_interleave(ORDER)])
+            network.hidden.bias.copy_(self.hidden.bias[second])
+            network.output.copy_(self.output[second])
+        return network
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
         (w0, b0), (w1, b1), (w2, b2) = self.dense()

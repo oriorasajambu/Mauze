@@ -16,7 +16,8 @@ with the true cost of each move (see `rollout.py`). The loss has two parts:
 The states come from the network's own walks, so it trains on the situations it really gets into.
 
 Next to the model it keeps a `.checkpoint.pt` file with everything needed to carry on where it stopped.
-`--resume` gives the same model as a run that never stopped.
+`--resume` gives the same model as a run that never stopped. `--start` instead gives a finished model more
+lessons, with the rules at full weight from the first round. Use a new `--seed` for it, or it sees the same mazes.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from safetensors.torch import save_file
+from safetensors.torch import load_file, save_file
 from torch import nn
 from torch.nn import functional as F
 
@@ -143,6 +144,11 @@ def validate(network, validation):
     return scores
 
 
+def overall(scores) -> float:
+    """One number to pick the best round by. Unsolved mazes score 0, so it already rewards reliability."""
+    return float(np.mean([ratio for _, ratio in scores.values()]))  # sizes count equally
+
+
 def save_model(network, path: Path, half: bool) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     state = {}
@@ -162,6 +168,13 @@ def save_model(network, path: Path, half: bool) -> None:
     save_file(state, path, metadata=metadata)
 
 
+def load_model(path: Path) -> SymmetricPolicy:
+    state = load_file(path)
+    return SymmetricPolicy.from_dense(
+        [(state[f"layers.{i}.weight"].float(), state[f"layers.{i}.bias"].float()) for i in (0, 2, 4)]
+    )
+
+
 def save_checkpoint(path: Path, contents: dict) -> None:
     """Write beside the old file and swap, so that stopping halfway never leaves a broken checkpoint."""
     unfinished = path.with_suffix(".tmp")
@@ -178,17 +191,23 @@ def main() -> None:
     parser.add_argument("--features", type=int, nargs=2, default=FEATURES, help="shared features per hidden layer")
     parser.add_argument("--half", action="store_true", help="write the model in half precision")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--start", type=Path, help="continue from this finished model instead of from scratch")
+    parser.add_argument("--learning-rate", type=float, default=LEARNING_RATE, help="in the first round")
+    parser.add_argument("--warmup", type=int, default=0, help="learning steps over which the rate climbs from zero")
     parser.add_argument("--resume", action="store_true", help="carry on from the checkpoint next to --out")
     args = parser.parse_args()
     checkpoint_path = args.out.with_suffix(".checkpoint.pt")
-    recipe = {"rounds": args.rounds, "seed": args.seed, "window": args.window, "features": tuple(args.features)}
 
     torch.manual_seed(args.seed)
-    network = SymmetricPolicy(args.features, args.window)
+    network = load_model(args.start) if args.start else SymmetricPolicy(args.features, args.window)
+    recipe = {
+        "rounds": args.rounds, "seed": args.seed, "sizes": network.sizes,
+        "start": args.start and args.start.name, "learning_rate": args.learning_rate, "warmup": args.warmup,
+    }
     averaged = torch.optim.swa_utils.AveragedModel(
         network, multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(AVERAGE_DECAY)
     )
-    optimizer = torch.optim.AdamW(network.parameters(), LEARNING_RATE, weight_decay=1e-5)
+    optimizer = torch.optim.AdamW(network.parameters(), args.learning_rate, weight_decay=1e-5)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, args.rounds, eta_min=1e-5)
     validation = {size: build_mazes("validation", size, n) for size, n in VALIDATION_MAZES.items()}
 
@@ -205,18 +224,24 @@ def main() -> None:
         torch.set_rng_state(saved["rng"])
         recent, lessons, best = saved["recent"], saved["lessons"], saved["best"]
         first_round, seconds_before = saved["round"] + 1, saved["seconds"]
+    elif args.start:
+        best = overall(validate(network, validation))
+        save_model(network, args.out, args.half)
     began = time.time() - seconds_before
     for round_index in range(first_round, args.rounds + 1):
         states, slips, mistake_rate = gather(network, round_index, args.seed, clock)
         recent = [*recent[-(ROUNDS_KEPT - 1) :], states]
         lessons = tuple(torch.cat(columns)[-SLIPS_KEPT:] for columns in zip(lessons, slips)) if lessons else slips
         header, window, legal, costs = (torch.cat(column) for column in zip(*recent, lessons))
-        progress = (round_index - 1) / max(1, args.rounds - 1)
+        progress = 1.0 if args.start else (round_index - 1) / max(1, args.rounds - 1)
         rules_weight = RULES_WEIGHT[0] + progress * (RULES_WEIGHT[1] - RULES_WEIGHT[0])
         totals = np.zeros(2)
         batches = torch.randperm(len(header)).split(BATCH)
+        rate = schedule.get_last_lr()[0]
         with clock.time("learning"):
             for batch in batches:
+                climb = min(1.0, (int(averaged.n_averaged) + 1) / args.warmup) if args.warmup else 1.0
+                optimizer.param_groups[0]["lr"] = rate * climb
                 obs = to_observations(header[batch], window[batch])
                 rules, route = loss_parts(network, obs, legal[batch], costs[batch])
                 optimizer.zero_grad()
@@ -225,6 +250,7 @@ def main() -> None:
                 optimizer.step()
                 averaged.update_parameters(network)
                 totals += [rules.item(), route.item()]
+        optimizer.param_groups[0]["lr"] = rate  # the schedule works out the next rate from this one
         schedule.step()
 
         if round_index % args.check_every == 0 or round_index == args.rounds:
@@ -237,11 +263,10 @@ def main() -> None:
                 f"mistakes {mistake_rate:.1e}  solved/ratio: {summary}",
                 flush=True,
             )
-            print(f"  time since the last line: {clock.report()}", flush=True)
-            # An unsolved maze scores 0, so the ratio already rewards reliability. Sizes count equally.
-            score = np.mean([ratio for _, ratio in scores.values()])
+            print(f"  steps {int(averaged.n_averaged)}  time since the last line: {clock.report()}", flush=True)
+            score = overall(scores)
             if best is None or score >= best:
-                best = float(score)
+                best = score
                 save_model(averaged.module, args.out, args.half)
             save_checkpoint(
                 checkpoint_path,
