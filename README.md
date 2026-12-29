@@ -15,6 +15,9 @@ Everything runs on the page. There is no server, and nothing you upload leaves y
 - **Race two mice, or send one alone.** The built-in solvers are A\* (Manhattan distance),
   breadth-first search (BFS) and [Mauze AI](#mauze-ai).
 - **Compare them live:** steps taken, cells explored, backtracks, optimal ratio, route taken and solve time.
+- **See the maze as a mouse does:** tick Mouse POV, and the cells that mouse hasn't seen go dark. With two mice, pick
+  the one to watch. An AI mouse sees a square around itself, drawn as a colored frame. A\* and BFS only know the cells
+  they have explored. The mice run exactly the same either way.
 - **Control playback:** play, pause, step forward, restart, skip to the end, and speeds from 1x to Instant.
 - **Bring your own AI:** drop in a `.safetensors` model and it joins the solver list. See
   [below](#bring-your-own-ai).

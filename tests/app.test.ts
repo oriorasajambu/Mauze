@@ -323,3 +323,141 @@ describe('Choosing the number of routes in the app', () => {
     expect(window.location.hash).toContain('seed=three&size=small&gen=recursive-dfs&routes=3');
   });
 });
+
+describe('Mouse POV in the app', () => {
+  const povCheckbox = () => $<HTMLInputElement>('#mz-pov');
+  const isVisible = (selector: string) => !$(selector).classList.contains('hidden');
+  const pressed = () => ['A', 'B'].filter((slot) => $(`#mz-pov-${slot.toLowerCase()}`).getAttribute('aria-pressed') === 'true');
+  const legend = () => [isVisible('#mz-legend-a'), isVisible('#mz-legend-b')];
+  const twoMice = '#seed=pov&size=small&gen=recursive-dfs&solverA=astar&solverB=mauze-ai-cypher';
+
+  function setPov(isOn: boolean): void {
+    povCheckbox().checked = isOn;
+    povCheckbox().dispatchEvent(new Event('change'));
+  }
+
+  /** The app with Cypher as Mouse B, and `drawFrame`, which draws one frame and says what the maze layer was told to show. */
+  async function openWithCypher() {
+    let nextFrame: FrameRequestCallback = () => {};
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      if (callback.name === 'renderFrame') nextFrame = callback;
+      return 0;
+    });
+    const requests = await openApp(twoMice);
+    requests[0].succeed();
+    await vi.waitFor(() => expect(isVisible('#mz-solver-loading')).toBe(false));
+    const { MazeLayer } = await import('../src/render/mazeLayer');
+    const { OverlayLayer } = await import('../src/render/overlayLayer');
+    const showOnly = vi.spyOn(MazeLayer.prototype, 'showOnly');
+    const render = vi.spyOn(OverlayLayer.prototype, 'render');
+    return () => {
+      nextFrame(0);
+      const seen = showOnly.mock.lastCall![1];
+      const watched = render.mock.lastCall![9];
+      expect(watched?.seen ?? null).toBe(seen);
+      return watched && { slot: watched.slot, seenCells: seen!.reduce((sum, mark) => sum + mark, 0) };
+    };
+  }
+
+  it('is off at first, then shows Mouse A, and the other mouse once it is picked', async () => {
+    const drawFrame = await openWithCypher();
+    expect(povCheckbox().checked).toBe(false);
+    expect(isVisible('#mz-pov-picker')).toBe(false);
+    expect(legend()).toEqual([true, true]);
+    expect(drawFrame()).toBeNull();
+
+    setPov(true);
+    expect(isVisible('#mz-pov-picker')).toBe(true);
+    expect(pressed()).toEqual(['A']);
+    expect(legend()).toEqual([true, false]);
+    expect(drawFrame()).toEqual({ slot: 'A', seenCells: 1 });
+
+    $('#mz-pov-b').click();
+    expect(pressed()).toEqual(['B']);
+    expect(legend()).toEqual([false, true]);
+    expect(drawFrame()!.slot).toBe('B');
+    expect(drawFrame()!.seenCells).toBeGreaterThanOrEqual(36); // What an 11x11 window holds even in a corner
+
+    setPov(false);
+    expect(isVisible('#mz-pov-picker')).toBe(false);
+    expect(legend()).toEqual([true, true]);
+    expect(drawFrame()).toBeNull();
+  });
+
+  it('goes dark again on Restart and for a new maze, and keeps the picked mouse', async () => {
+    const drawFrame = await openWithCypher();
+    setPov(true);
+    $('#mz-pov-b').click();
+    const atStart = drawFrame()!.seenCells;
+    $('#mz-skip-end').click();
+    expect(drawFrame()!.seenCells).toBeGreaterThan(atStart);
+    $('#mz-restart').click();
+    expect(drawFrame()).toEqual({ slot: 'B', seenCells: atStart });
+
+    $('#mz-skip-end').click();
+    $('#mz-new-maze').click();
+    expect(pressed()).toEqual(['B']);
+    expect(drawFrame()!.slot).toBe('B');
+    expect(drawFrame()!.seenCells).toBeLessThanOrEqual(121);
+  });
+
+  it('goes back to Mouse A when Mouse B leaves', async () => {
+    const drawFrame = await openWithCypher();
+    setPov(true);
+    $('#mz-pov-b').click();
+    pick('#mz-solver-b', 'none');
+    expect(isVisible('#mz-pov-picker')).toBe(false);
+    expect(legend()).toEqual([true, false]);
+    expect(drawFrame()!.slot).toBe('A');
+
+    pick('#mz-solver-b', 'bfs');
+    expect(pressed()).toEqual(['A']);
+  });
+
+  it('shows the whole maze while it is being carved', async () => {
+    const drawFrame = await openWithCypher();
+    setPov(true);
+    $<HTMLInputElement>('#mz-animate-carve').checked = true;
+    $('#mz-animate-carve').dispatchEvent(new Event('change'));
+    $('#mz-new-maze').click();
+    expect($('#mz-phase-badge').textContent).toContain('Carving');
+    expect(drawFrame()).toBeNull();
+    $('#mz-skip-end').click();
+    expect(drawFrame()!.slot).toBe('A');
+  });
+
+  it('changes nothing about the run, the scores, the link or the exported file', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(0); // Solve times are measured, so they never repeat
+    const files: Blob[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue(); // It would leave the page here
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((file) => `blob:${files.push(file as Blob)}`);
+
+    async function playAndExport(watch: () => void) {
+      const requests = await openApp(twoMice);
+      watch();
+      requests[0].succeed(); // Cypher solves after this, so with Mouse POV already on
+      await vi.waitFor(() => expect(isVisible('#mz-solver-loading')).toBe(false));
+      const scores: Array<string | null> = [];
+      for (let i = 0; i < 40; i++) {
+        $('#mz-step-forward').click();
+        scores.push($('#mz-m-steps-a').textContent, $('#mz-m-steps-b').textContent, $('#mz-logits-val-b').textContent);
+      }
+      $('#mz-skip-end').click();
+      scores.push(...[...document.querySelectorAll('[id^="mz-m-"]')].map((cell) => cell.textContent));
+      $('#mz-export-json').click();
+      const { timestamp, ...run } = JSON.parse(await files.pop()!.text());
+      expect(timestamp).toBeTruthy();
+      return { scores, run, hash: window.location.hash };
+    }
+
+    const off = await playAndExport(() => {});
+    expect(off.hash).toBe(twoMice);
+    expect(await playAndExport(() => setPov(true))).toEqual(off);
+    const watchB = () => {
+      setPov(true);
+      $('#mz-pov-b').click();
+    };
+    expect(await playAndExport(watchB)).toEqual(off);
+    expect(pressed()).toEqual(['B']);
+  });
+});

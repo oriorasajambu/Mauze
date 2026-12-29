@@ -26,6 +26,8 @@ export interface ControlsCallbacks {
   onApplySeed: (seed: string) => void;
   onRandomizeMaze: () => void;
   onToggleAnimateCarve: (enabled: boolean) => void;
+  onTogglePov: (enabled: boolean) => void;
+  onSelectPovMouse: (slot: MouseTrackState['slot']) => void;
   onSelectSolverA: (solverId: string) => void;
   onSelectSolverB: (solverId: string) => void;
   onUploadSafetensorsFile: (file: File) => void;
@@ -115,6 +117,9 @@ export class Controls {
   private readonly seedInput: HTMLInputElement;
   private readonly genSelect: HTMLSelectElement;
   private readonly animateCarveCheckbox: HTMLInputElement;
+  private readonly povCheckbox: HTMLInputElement;
+  private readonly povPicker: HTMLElement;
+  private readonly povButtons: Record<MouseTrackState['slot'], HTMLButtonElement>;
   private readonly solverASelect: HTMLSelectElement;
   private readonly solverBSelect: HTMLSelectElement;
 
@@ -144,6 +149,7 @@ export class Controls {
   private readonly progressBarFill: HTMLElement;
   private readonly mazeSummaryBadge: HTMLElement;
   private readonly importedBadge: HTMLElement;
+  private readonly legendMouseAItem: HTMLElement;
   private readonly legendMouseBItem: HTMLElement;
   private readonly hoverCoordBadge: HTMLElement;
   private readonly zoomBadge: HTMLElement;
@@ -343,7 +349,17 @@ export class Controls {
           <section id="mz-card-solver-arena" class="rounded-xl bg-slate-950/65 border border-slate-800/90 p-3 space-y-2.5">
             <div class="flex items-center justify-between">
               <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Solver Arena</h2>
-              <span class="text-[11px] text-slate-500">AI vs. Classical</span>
+              <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer" title="Show the maze the way one mouse knows it">
+                <input id="mz-pov" type="checkbox" class="rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500/40 cursor-pointer" />
+                <span>Mouse POV</span>
+              </label>
+            </div>
+
+            <div id="mz-pov-picker" class="hidden">
+              <div role="group" aria-label="Mouse to watch" class="grid grid-cols-2 gap-1.5">
+                <button id="mz-pov-a" type="button"><span class="inline-block w-2 h-2 rounded-full bg-sky-400 mr-1.5"></span>Mouse A</button>
+                <button id="mz-pov-b" type="button"><span class="inline-block w-2 h-2 rounded-full bg-orange-400 mr-1.5"></span>Mouse B</button>
+              </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
@@ -525,7 +541,7 @@ export class Controls {
               <span class="inline-flex items-center gap-1.5">
                 <span class="w-2.5 h-2.5 rounded-sm bg-amber-400"></span><span id="mz-legend-exit"></span>
               </span>
-              <span class="inline-flex items-center gap-1.5">
+              <span id="mz-legend-a" class="inline-flex items-center gap-1.5">
                 <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>Mouse A
               </span>
               <span id="mz-legend-b" class="inline-flex items-center gap-1.5">
@@ -660,6 +676,12 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.seedInput = root.querySelector('#mz-seed-input') as HTMLInputElement;
     this.genSelect = root.querySelector('#mz-gen-select') as HTMLSelectElement;
     this.animateCarveCheckbox = root.querySelector('#mz-animate-carve') as HTMLInputElement;
+    this.povCheckbox = root.querySelector('#mz-pov') as HTMLInputElement;
+    this.povPicker = root.querySelector('#mz-pov-picker') as HTMLElement;
+    this.povButtons = {
+      A: root.querySelector('#mz-pov-a') as HTMLButtonElement,
+      B: root.querySelector('#mz-pov-b') as HTMLButtonElement,
+    };
     this.solverASelect = root.querySelector('#mz-solver-a') as HTMLSelectElement;
     this.solverBSelect = root.querySelector('#mz-solver-b') as HTMLSelectElement;
 
@@ -690,6 +712,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.mazeSummaryBadge = root.querySelector('#mz-summary-badge') as HTMLElement;
     this.importedBadge = root.querySelector('#mz-imported-badge') as HTMLElement;
     this.legendExitLabel = root.querySelector('#mz-legend-exit') as HTMLElement;
+    this.legendMouseAItem = root.querySelector('#mz-legend-a') as HTMLElement;
     this.legendMouseBItem = root.querySelector('#mz-legend-b') as HTMLElement;
     this.hoverCoordBadge = root.querySelector('#mz-hover-coord') as HTMLElement;
     this.zoomBadge = root.querySelector('#mz-zoom-badge') as HTMLElement;
@@ -764,6 +787,10 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.animateCarveCheckbox.addEventListener('change', () => {
       callbacks.onToggleAnimateCarve(this.animateCarveCheckbox.checked);
     });
+
+    this.povCheckbox.addEventListener('change', () => callbacks.onTogglePov(this.povCheckbox.checked));
+    this.povButtons.A.addEventListener('click', () => callbacks.onSelectPovMouse('A'));
+    this.povButtons.B.addEventListener('click', () => callbacks.onSelectPovMouse('B'));
 
     const submitSeed = () => {
       const trimmed = this.seedInput.value.trim();
@@ -1160,9 +1187,9 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
   }
 
   /**
-   * Fast O(1) HUD refresh called on playback frames.
+   * Fast O(1) HUD refresh called on playback frames. `watchedSlot` is the mouse that Mouse POV shows, if it is on.
    */
-  updateSnapshot(snapshot: RunnerSnapshot): void {
+  updateSnapshot(snapshot: RunnerSnapshot, watchedSlot: MouseTrackState['slot'] | null): void {
     const { phase, isPlaying, workingMaze, shortestPathLength, trackA, trackB } = snapshot;
 
     this.mazeSummaryBadge.textContent = `${workingMaze.width}×${workingMaze.height} · Opt ${shortestPathLength}`;
@@ -1201,11 +1228,16 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     if (trackB) {
       this.colHeaderB.textContent = this.shortLabel(trackB.solverName);
       this.colHeaderB.classList.remove('opacity-40');
-      this.legendMouseBItem.classList.remove('hidden');
     } else {
       this.colHeaderB.textContent = 'Solo (Off)';
       this.colHeaderB.classList.add('opacity-40');
-      this.legendMouseBItem.classList.add('hidden');
+    }
+    this.legendMouseAItem.classList.toggle('hidden', watchedSlot === 'B');
+    this.legendMouseBItem.classList.toggle('hidden', !trackB || watchedSlot === 'A');
+    this.povPicker.classList.toggle('hidden', !trackB || !watchedSlot);
+    for (const slot of ['A', 'B'] as const) {
+      this.povButtons[slot].className = `${choiceButtonClass(slot === watchedSlot)} text-xs font-semibold`;
+      this.povButtons[slot].setAttribute('aria-pressed', String(slot === watchedSlot));
     }
 
     const statusA = describeTrackStatus(trackA);

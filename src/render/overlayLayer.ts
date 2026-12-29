@@ -1,4 +1,4 @@
-import { type DirectionBit, E, N, S, W } from '../core/maze';
+import { type DirectionBit, E, type MazeGrid, N, S, W } from '../core/maze';
 import type { Camera } from '../engine/camera';
 import type { MouseTrackState, RunnerSnapshot } from '../engine/runner';
 
@@ -8,29 +8,33 @@ export interface OverlayHoverCell {
   index: number;
 }
 
-const MOUSE_A_COLORS = {
-  exploredSolo: 'rgba(56, 189, 248, 0.14)',
-  exploredDual: 'rgba(56, 189, 248, 0.18)',
-  frontierBase: '56, 189, 248',
-  trailGlow: 'rgba(56, 189, 248, 0.28)',
-  trailCore: 'rgba(56, 189, 248, 0.90)',
-  coat: '#38bdf8',
-  ear: '#bae6fd',
-  earInner: '#7dd3fc',
-  outline: '#0369a1',
-  tail: '#0ea5e9',
-};
-
-const MOUSE_B_COLORS = {
-  exploredDual: 'rgba(251, 146, 60, 0.18)',
-  frontierBase: '251, 146, 60',
-  trailGlow: 'rgba(251, 146, 60, 0.28)',
-  trailCore: 'rgba(251, 146, 60, 0.90)',
-  coat: '#fb923c',
-  ear: '#fed7aa',
-  earInner: '#fdba74',
-  outline: '#c2410c',
-  tail: '#f97316',
+const MOUSE_COLORS = {
+  A: {
+    exploredSolo: 'rgba(56, 189, 248, 0.14)',
+    exploredDual: 'rgba(56, 189, 248, 0.18)',
+    frontierBase: '56, 189, 248',
+    trailGlow: 'rgba(56, 189, 248, 0.28)',
+    trailCore: 'rgba(56, 189, 248, 0.90)',
+    viewFrame: 'rgba(56, 189, 248, 0.75)',
+    coat: '#38bdf8',
+    ear: '#bae6fd',
+    earInner: '#7dd3fc',
+    outline: '#0369a1',
+    tail: '#0ea5e9',
+  },
+  B: {
+    exploredSolo: 'rgba(251, 146, 60, 0.14)',
+    exploredDual: 'rgba(251, 146, 60, 0.18)',
+    frontierBase: '251, 146, 60',
+    trailGlow: 'rgba(251, 146, 60, 0.28)',
+    trailCore: 'rgba(251, 146, 60, 0.90)',
+    viewFrame: 'rgba(251, 146, 60, 0.75)',
+    coat: '#fb923c',
+    ear: '#fed7aa',
+    earInner: '#fdba74',
+    outline: '#c2410c',
+    tail: '#f97316',
+  },
 };
 
 function directionToAngle(dir: DirectionBit): number {
@@ -51,6 +55,7 @@ function directionToAngle(dir: DirectionBit): number {
  * split translucent trails for up to 2 mice, Start/Exit beacons, and vector mouse sprites.
  */
 export class OverlayLayer {
+  /** With a `watched` mouse, only that one is drawn, with a frame around what it sees right now. */
   render(
     ctx: CanvasRenderingContext2D,
     viewportWidth: number,
@@ -61,6 +66,7 @@ export class OverlayLayer {
     cellSize: number,
     nowMs: number,
     hoverCell: OverlayHoverCell | null,
+    watched: MouseTrackState | null = null,
   ): void {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, viewportWidth * dpr, viewportHeight * dpr);
@@ -96,188 +102,113 @@ export class OverlayLayer {
     }
 
     const { trackA, trackB } = snapshot;
-    const isDual = trackB !== null;
+    const mice = watched ? [watched] : trackB ? [trackA, trackB] : [trackA];
+    const isDual = mice.length === 2;
 
     // 3. Explored cells (batched fills for 60 FPS on Massive 121x121)
-    this.drawExploredRegions(ctx, width, cellSize, trackA, trackB);
+    this.drawExploredRegions(ctx, width, cellSize, mice);
 
     // 4. Exploration frontiers (animated pulse)
-    this.drawFrontiers(ctx, width, cellSize, trackA, trackB, nowMs);
+    this.drawFrontiers(ctx, width, cellSize, mice, nowMs);
 
     // 5. Split translucent trails
-    if (trackA.cursor > 0 && trackA.activeTrail.length >= 2) {
-      const laneOffset = isDual ? -cellSize * 0.135 : 0;
-      this.drawTrail(
-        ctx,
-        width,
-        cellSize,
-        trackA.activeTrail,
-        laneOffset,
-        MOUSE_A_COLORS.trailGlow,
-        MOUSE_A_COLORS.trailCore,
-        isDual,
-      );
-    }
+    mice.forEach(({ slot, cursor, activeTrail }, i) => {
+      if (cursor === 0) return;
+      const laneOffset = isDual ? cellSize * (i === 0 ? -0.135 : 0.135) : 0;
+      const { trailGlow, trailCore } = MOUSE_COLORS[slot];
+      this.drawTrail(ctx, width, cellSize, activeTrail, laneOffset, trailGlow, trailCore, isDual);
+    });
 
-    if (trackB && trackB.cursor > 0 && trackB.activeTrail.length >= 2) {
-      const laneOffset = cellSize * 0.135;
-      this.drawTrail(
-        ctx,
-        width,
-        cellSize,
-        trackB.activeTrail,
-        laneOffset,
-        MOUSE_B_COLORS.trailGlow,
-        MOUSE_B_COLORS.trailCore,
-        true,
-      );
-    }
+    if (watched) this.drawViewFrame(ctx, snapshot.workingMaze, cellSize, camera.getState().zoom, watched);
 
     // 6. Start & Exit Markers
     this.drawStartMarker(ctx, width, cellSize, snapshot.startIndex);
     this.drawExitMarker(ctx, width, cellSize, snapshot.exitIndex, nowMs);
 
     // 7. Mouse Sprites (offset side-by-side if sharing the same cell)
-    const sameCell = trackB !== null && trackA.currentCell === trackB.currentCell;
-    if (sameCell && trackB) {
-      this.drawMouseAtCell(
-        ctx,
-        width,
-        cellSize,
-        trackA.currentCell,
-        trackA.facing,
-        MOUSE_A_COLORS,
-        -cellSize * 0.15,
-        -cellSize * 0.08,
-        0.78,
-      );
-      this.drawMouseAtCell(
-        ctx,
-        width,
-        cellSize,
-        trackB.currentCell,
-        trackB.facing,
-        MOUSE_B_COLORS,
-        cellSize * 0.15,
-        cellSize * 0.10,
-        0.78,
-      );
-    } else {
-      this.drawMouseAtCell(ctx, width, cellSize, trackA.currentCell, trackA.facing, MOUSE_A_COLORS, 0, 0, 0.92);
-      if (trackB) {
-        this.drawMouseAtCell(ctx, width, cellSize, trackB.currentCell, trackB.facing, MOUSE_B_COLORS, 0, 0, 0.92);
-      }
-    }
+    const sameCell = isDual && mice[0].currentCell === mice[1].currentCell;
+    mice.forEach(({ slot, currentCell, facing }, i) => {
+      const offsetX = sameCell ? cellSize * (i === 0 ? -0.15 : 0.15) : 0;
+      const offsetY = sameCell ? cellSize * (i === 0 ? -0.08 : 0.1) : 0;
+      const scale = sameCell ? 0.78 : 0.92;
+      this.drawMouseAtCell(ctx, width, cellSize, currentCell, facing, MOUSE_COLORS[slot], offsetX, offsetY, scale);
+    });
   }
 
   private drawExploredRegions(
     ctx: CanvasRenderingContext2D,
     width: number,
     cellSize: number,
-    trackA: MouseTrackState,
-    trackB: MouseTrackState | null,
+    mice: readonly MouseTrackState[],
   ): void {
-    const expA = trackA.explored;
-    const total = expA.length;
-    const inset = cellSize * 0.07;
-    const boxSize = cellSize - inset * 2;
-
-    if (!trackB) {
-      ctx.fillStyle = MOUSE_A_COLORS.exploredSolo;
-      for (let i = 0; i < total; i++) {
-        if (expA[i] === 1) {
-          const x = i % width;
-          const y = (i - x) / width;
-          ctx.fillRect(x * cellSize + inset, y * cellSize + inset, boxSize, boxSize);
-        }
-      }
-      return;
-    }
-
-    const expB = trackB.explored;
-    const halfBox = boxSize * 0.5;
-
-    // Pass 1: Mouse A explored (full cell if A-only, left split if both A & B)
-    ctx.fillStyle = MOUSE_A_COLORS.exploredDual;
-    for (let i = 0; i < total; i++) {
-      if (expA[i] === 1) {
-        const x = i % width;
-        const y = (i - x) / width;
-        const px = x * cellSize + inset;
-        const py = y * cellSize + inset;
-        if (expB[i] === 1) {
-          ctx.fillRect(px, py, halfBox, boxSize);
-        } else {
-          ctx.fillRect(px, py, boxSize, boxSize);
-        }
-      }
-    }
-
-    // Pass 2: Mouse B explored (full cell if B-only, right split if both A & B)
-    ctx.fillStyle = MOUSE_B_COLORS.exploredDual;
-    for (let i = 0; i < total; i++) {
-      if (expB[i] === 1) {
-        const x = i % width;
-        const y = (i - x) / width;
-        const px = x * cellSize + inset;
-        const py = y * cellSize + inset;
-        if (expA[i] === 1) {
-          ctx.fillRect(px + halfBox, py, halfBox, boxSize);
-        } else {
-          ctx.fillRect(px, py, boxSize, boxSize);
-        }
-      }
-    }
+    const isDual = mice.length === 2;
+    mice.forEach(({ slot, explored }, i) => {
+      ctx.fillStyle = isDual ? MOUSE_COLORS[slot].exploredDual : MOUSE_COLORS[slot].exploredSolo;
+      this.fillSharedCells(ctx, width, cellSize, cellSize * 0.07, explored, mice[1 - i]?.explored, i === 1);
+    });
   }
 
   private drawFrontiers(
     ctx: CanvasRenderingContext2D,
     width: number,
     cellSize: number,
-    trackA: MouseTrackState,
-    trackB: MouseTrackState | null,
+    mice: readonly MouseTrackState[],
     nowMs: number,
   ): void {
     const pulse = 0.44 + 0.2 * Math.sin(nowMs * 0.0065);
-    const pad = cellSize * 0.2;
-    const size = cellSize - pad * 2;
-    const halfSize = size * 0.5;
+    mice.forEach(({ slot, frontier }, i) => {
+      ctx.fillStyle = `rgba(${MOUSE_COLORS[slot].frontierBase}, ${pulse.toFixed(3)})`;
+      this.fillSharedCells(ctx, width, cellSize, cellSize * 0.2, frontier, mice[1 - i]?.frontier, i === 1);
+    });
+  }
 
-    const frontA = trackA.frontier;
-    const frontB = trackB ? trackB.frontier : null;
-    const total = frontA.length;
-
-    ctx.fillStyle = `rgba(${MOUSE_A_COLORS.frontierBase}, ${pulse.toFixed(3)})`;
-    for (let i = 0; i < total; i++) {
-      if (frontA[i] === 1) {
-        const x = i % width;
-        const y = (i - x) / width;
-        const px = x * cellSize + pad;
-        const py = y * cellSize + pad;
-        if (frontB && frontB[i] === 1) {
-          ctx.fillRect(px, py, halfSize, size);
-        } else {
-          ctx.fillRect(px, py, size, size);
-        }
+  /** Fill every marked cell, `inset` from its walls. A cell that the other mouse marked too gets only one half. */
+  private fillSharedCells(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    cellSize: number,
+    inset: number,
+    marked: Uint8Array,
+    markedByOther: Uint8Array | undefined,
+    isRightHalf: boolean,
+  ): void {
+    const size = cellSize - inset * 2;
+    const half = size * 0.5;
+    for (let i = 0; i < marked.length; i++) {
+      if (marked[i] !== 1) continue;
+      const x = i % width;
+      const y = (i - x) / width;
+      const px = x * cellSize + inset;
+      const py = y * cellSize + inset;
+      if (markedByOther?.[i] === 1) {
+        ctx.fillRect(isRightHalf ? px + half : px, py, half, size);
+      } else {
+        ctx.fillRect(px, py, size, size);
       }
     }
+  }
 
-    if (frontB) {
-      ctx.fillStyle = `rgba(${MOUSE_B_COLORS.frontierBase}, ${pulse.toFixed(3)})`;
-      for (let i = 0; i < total; i++) {
-        if (frontB[i] === 1) {
-          const x = i % width;
-          const y = (i - x) / width;
-          const px = x * cellSize + pad;
-          const py = y * cellSize + pad;
-          if (frontA[i] === 1) {
-            ctx.fillRect(px + halfSize, py, halfSize, size);
-          } else {
-            ctx.fillRect(px, py, size, size);
-          }
-        }
-      }
-    }
+  /** Outline the window of an AI mouse. A mouse that sees only its own cell needs none. */
+  private drawViewFrame(
+    ctx: CanvasRenderingContext2D,
+    { width, height }: MazeGrid,
+    cellSize: number,
+    zoom: number,
+    { slot, currentCell, viewSize }: MouseTrackState,
+  ): void {
+    if (viewSize === 1) return;
+    const radius = (viewSize - 1) / 2;
+    const x = currentCell % width;
+    const y = (currentCell - x) / width;
+    const left = Math.max(0, x - radius) * cellSize;
+    const top = Math.max(0, y - radius) * cellSize;
+    const right = Math.min(width, x + radius + 1) * cellSize;
+    const bottom = Math.min(height, y + radius + 1) * cellSize;
+
+    ctx.strokeStyle = MOUSE_COLORS[slot].viewFrame;
+    ctx.lineWidth = Math.max(cellSize * 0.06, 1.5 / zoom); // Still visible with all of a Massive maze on screen
+    ctx.lineJoin = 'round';
+    ctx.strokeRect(left, top, right - left, bottom - top);
   }
 
   private drawTrail(

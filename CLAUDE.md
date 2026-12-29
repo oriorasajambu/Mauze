@@ -25,7 +25,7 @@ There is no linter. Match the code around you: two spaces, single quotes, semico
 | --- | --- | --- |
 | `src/core` | Mazes, random numbers, generators, solvers, AI models. No DOM, so tests run it in Node | only `core` |
 | `src/engine` | `runner.ts` plays recorded events back, `camera.ts` zooms and pans | `core` |
-| `src/render` | Draws canvases: `mazeLayer.ts` caches the walls offscreen, `overlayLayer.ts` draws what moves | `core`, `engine` |
+| `src/render` | Draws canvases: `mazeLayer.ts` caches the walls offscreen, or only those one mouse has seen, `overlayLayer.ts` draws what moves | `core`, `engine` |
 | `src/ui` | `controls.ts` (the HUD), `urlState.ts` (share links), `exportRun.ts` (JSON runs) | `core`, `engine` |
 | `src/main.ts` | Wires them together and holds the app state | everything |
 | `scripts` | Benchmark, model comparison and training fixtures, run with `vite-node` | `core`, `ui` |
@@ -64,6 +64,8 @@ weights of each load on first use, so `solve()` throws until `load()` has finish
 - **The Python engine copy must match the TypeScript one.** After changing the generator, exit picker, `Rng` or
   observation, run `npm run fixtures` and `pytest training`, then retrain. After editing `mauze_env.py`, delete
   `training/__pycache__` first: Numba does not notice changes to functions imported from another file.
+- **Mouse POV is only for the person watching.** The runner marks what each mouse has seen (`src/core/sight.ts`) from the
+  recorded run, and the drawing hides the rest. No solver may read those marks, and share links and exports leave them out.
 - **Solver and generator ids are public.** Links and exported runs contain them. `mauze-ai` means Axion for good.
 - **Changing the shape of an exported run** means raising `RUN_SCHEMA_VERSION`, and still reading every older version. Exports never contain model
   weights.
