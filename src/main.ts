@@ -437,7 +437,7 @@ function bootstrap(): void {
         coachmarks?.start(0);
       },
 
-      onContractModalOpen() {
+      onModalOpen() {
         cancelPendingAutoStart = true;
         coachmarks?.close('skipped', { restoreFocus: false });
       },

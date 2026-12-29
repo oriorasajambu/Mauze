@@ -26,7 +26,7 @@ There is no linter. Match the code around you: two spaces, single quotes, semico
 | `src/core` | Mazes, random numbers, generators, solvers, AI models. No DOM, so tests run it in Node | only `core` |
 | `src/engine` | `runner.ts` plays recorded events back, `camera.ts` zooms and pans | `core` |
 | `src/render` | Draws canvases: `mazeLayer.ts` caches the walls offscreen, or only those one mouse has seen, `overlayLayer.ts` draws the routes and what moves | `core`, `engine` |
-| `src/ui` | `controls.ts` (the HUD), `urlState.ts` (share links), `exportRun.ts` (JSON runs) | `core`, `engine` |
+| `src/ui` | `controls.ts` (the HUD), `aiInfo.ts` (the pop-up that explains each AI), `urlState.ts` (share links), `exportRun.ts` (JSON runs) | `core`, `engine` |
 | `src/main.ts` | Wires them together and holds the app state | everything |
 | `scripts` | Benchmark, model comparison and training fixtures, run with `vite-node` | `core`, `ui` |
 | `training` | Python that trains Mauze AI. The app never runs it. Start with `training/README.md` | |
@@ -80,8 +80,9 @@ weights of each load on first use, so `solve()` throws until `load()` has finish
 - **Load files in `public/` through `import.meta.env.BASE_URL`**, never from a path that starts with `/`.
 
 - **A new built-in model takes the next codename** in `training/README.md`, a new solver id and a new file name, and
-  ships with a fresh `RESULTS.md`, `RESULTS-2-ROUTES.md` and `RESULTS-3-ROUTES.md`. Older models stay, because shared
-  links name them.
+  ships with a fresh `RESULTS.md`, `RESULTS-2-ROUTES.md` and `RESULTS-3-ROUTES.md`. Its `description` tells players how
+  its algorithm works in the AI pop-up, in 3 to 4 lines that `tests/aiInfo.test.ts` checks. Older models stay, because
+  shared links name them.
 
 ## Testing and shipping
 

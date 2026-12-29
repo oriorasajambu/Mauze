@@ -6,6 +6,7 @@ import { MAZE_SIZE_PRESETS, type MazeSizeKey } from '../core/maze';
 import { ROUTE_COUNTS, ROUTE_LOOKS, type RouteCount, routeTaken } from '../core/routes';
 import { NONE_SOLVER_ID, type MazeSolverPlugin, type SolverMetrics } from '../core/solvers/registry';
 import { SPEED_OPTIONS, type MouseTrackState, type RunnerSnapshot } from '../engine/runner';
+import { createAiInfoDialog } from './aiInfo';
 
 export interface ControlsInitConfig {
   container: HTMLElement;
@@ -46,7 +47,7 @@ export interface ControlsCallbacks {
   onResetCamera: () => void;
   onZoomStep: (factor: number) => void;
   onStartTour?: () => void;
-  onContractModalOpen?: () => void;
+  onModalOpen?: () => void;
   onFileDragStart?: () => void;
 }
 
@@ -141,6 +142,7 @@ export class Controls {
   private readonly aiModelStats: HTMLElement;
   private readonly aiModelShapesPre: HTMLElement;
   private readonly contractModal: HTMLElement;
+  private readonly aiInfoDialog: HTMLDialogElement;
 
   private readonly solverLoadingRow: HTMLElement;
   private readonly solverLoadingLabel: HTMLElement;
@@ -363,7 +365,14 @@ export class Controls {
           <!-- 3. Mice & Solvers Arena Card -->
           <section id="mz-card-solver-arena" class="rounded-xl bg-slate-950/65 border border-slate-800/90 p-3 space-y-2.5">
             <div class="flex items-center justify-between">
-              <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Solver Arena</h2>
+              <div class="flex items-center gap-2">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Solver Arena</h2>
+                <!-- The invisible frame around it makes it big enough for a finger. -->
+                <button id="mz-ai-info-btn" type="button" title="How Each AI Works" aria-label="How each AI works" aria-haspopup="dialog"
+                  class="relative after:absolute after:-inset-2.5 shrink-0 inline-flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold bg-violet-500/15 hover:bg-violet-500/25 text-violet-200 border border-violet-500/35 transition cursor-pointer">
+                  ?
+                </button>
+              </div>
               <label id="mz-pov-toggle" class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer" title="Show the maze the way one mouse knows it">
                 <input id="mz-pov" type="checkbox" class="rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500/40 cursor-pointer" />
                 <span>Mouse POV</span>
@@ -723,6 +732,8 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.aiModelStats = root.querySelector('#mz-ai-model-stats') as HTMLElement;
     this.aiModelShapesPre = root.querySelector('#mz-ai-model-shapes') as HTMLElement;
     this.contractModal = root.querySelector('#mz-contract-modal') as HTMLElement;
+    this.aiInfoDialog = createAiInfoDialog(config.solvers);
+    root.appendChild(this.aiInfoDialog);
 
     this.solverLoadingRow = root.querySelector('#mz-solver-loading') as HTMLElement;
     this.solverLoadingLabel = root.querySelector('#mz-solver-loading-label') as HTMLElement;
@@ -894,7 +905,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     });
 
     const openModal = () => {
-      callbacks.onContractModalOpen?.();
+      callbacks.onModalOpen?.();
       this.contractModal.classList.remove('hidden');
       this.contractModal.classList.add('flex');
     };
@@ -910,6 +921,11 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     (root.querySelector('#mz-close-modal') as HTMLButtonElement).addEventListener('click', closeModal);
     this.contractModal.addEventListener('click', (e) => {
       if (e.target === this.contractModal) closeModal();
+    });
+
+    (root.querySelector('#mz-ai-info-btn') as HTMLButtonElement).addEventListener('click', () => {
+      callbacks.onModalOpen?.();
+      this.aiInfoDialog.showModal();
     });
 
     (root.querySelector('#mz-load-demo-st') as HTMLButtonElement).addEventListener('click', () => {
@@ -1004,6 +1020,8 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
 
     // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
+      if (this.aiInfoDialog.open) return;
+
       if (e.key === 'Escape' && !this.contractModal.classList.contains('hidden')) {
         e.preventDefault();
         closeModal();
