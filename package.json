@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "benchmark": "vite-node scripts/benchmark.ts",
+    "compare": "vite-node scripts/compare.ts",
     "fixtures": "vite-node scripts/writeParityFixture.ts"
   },
   "devDependencies": {

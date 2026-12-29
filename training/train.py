@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import argparse
 import time
+from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -49,6 +51,25 @@ KEEP_PLAIN = 0.05
 AVERAGE_DECAY = 0.9995
 
 
+class Stopwatch:
+    """Seconds spent on each part of the training loop since the last report."""
+
+    def __init__(self):
+        self.seconds = Counter()
+
+    @contextmanager
+    def time(self, part: str):
+        began = time.perf_counter()
+        yield
+        self.seconds[part] += time.perf_counter() - began
+
+    def report(self) -> str:
+        total = sum(self.seconds.values())
+        parts = "  ".join(f"{part} {s:.1f}s ({100 * s / total:.0f}%)" for part, s in self.seconds.items())
+        self.seconds.clear()
+        return parts
+
+
 def to_arrays(network: SymmetricPolicy):
     """Weights as (input, output) arrays plus biases, the layout `rollout.forward` reads."""
     arrays = []
@@ -68,16 +89,18 @@ def build_mazes(prefix: str, size: str, count: int):
     )
 
 
-def gather(network: SymmetricPolicy, round_index: int, seed: int):
+def gather(network: SymmetricPolicy, round_index: int, seed: int, clock: Stopwatch):
     arrays = to_arrays(network)
     parts = []
     moves = 0
     for size, count in MAZES_PER_ROUND.items():
-        walls, starts, exits, _ = build_mazes(f"train-{seed}-{round_index}", size, count)
-        obs, legal, costs, slips, counts, moved = collect(
-            walls, SIZES[size], starts, exits, arrays, EXPLORE, KEEP_PLAIN, STATES_PER_MAZE[size],
-            seed * 1_000_003 + round_index * 10_007 + SIZES[size],
-        )
+        with clock.time("mazes"):
+            walls, starts, exits, _ = build_mazes(f"train-{seed}-{round_index}", size, count)
+        with clock.time("walks"):
+            obs, legal, costs, slips, counts, moved = collect(
+                walls, SIZES[size], starts, exits, arrays, EXPLORE, KEEP_PLAIN, STATES_PER_MAZE[size],
+                seed * 1_000_003 + round_index * 10_007 + SIZES[size],
+            )
         used = np.arange(obs.shape[1])[None] < counts[:, None]
         legal_moves = (legal[used][:, None] >> np.arange(4)) & 1 == 1
         parts.append((obs[used], legal_moves, costs[used], slips[used]))
@@ -141,11 +164,12 @@ def main() -> None:
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, args.rounds, eta_min=1e-5)
     validation = {size: build_mazes("validation", size, n) for size, n in VALIDATION_MAZES.items()}
 
+    clock = Stopwatch()
     recent, lessons = [], None
     best = None
     began = time.time()
     for round_index in range(1, args.rounds + 1):
-        states, slips, mistake_rate = gather(network, round_index, args.seed)
+        states, slips, mistake_rate = gather(network, round_index, args.seed, clock)
         recent = [*recent[-(ROUNDS_KEPT - 1) :], states]
         lessons = tuple(torch.cat(columns)[-SLIPS_KEPT:] for columns in zip(lessons, slips)) if lessons else slips
         obs, legal, costs = (torch.cat(column) for column in zip(*recent, lessons))
@@ -153,18 +177,20 @@ def main() -> None:
         rules_weight = RULES_WEIGHT[0] + progress * (RULES_WEIGHT[1] - RULES_WEIGHT[0])
         totals = np.zeros(2)
         batches = torch.randperm(len(obs)).split(BATCH)
-        for batch in batches:
-            rules, route = loss_parts(network, obs[batch], legal[batch], costs[batch])
-            optimizer.zero_grad()
-            (rules_weight * rules + ROUTE_WEIGHT * route).backward()
-            nn.utils.clip_grad_norm_(network.parameters(), 1.0)
-            optimizer.step()
-            averaged.update_parameters(network)
-            totals += [rules.item(), route.item()]
+        with clock.time("learning"):
+            for batch in batches:
+                rules, route = loss_parts(network, obs[batch], legal[batch], costs[batch])
+                optimizer.zero_grad()
+                (rules_weight * rules + ROUTE_WEIGHT * route).backward()
+                nn.utils.clip_grad_norm_(network.parameters(), 1.0)
+                optimizer.step()
+                averaged.update_parameters(network)
+                totals += [rules.item(), route.item()]
         schedule.step()
 
         if round_index % args.check_every == 0 or round_index == args.rounds:
-            scores = validate(averaged.module, validation)
+            with clock.time("validation"):
+                scores = validate(averaged.module, validation)
             rules, route = totals / len(batches)
             summary = "  ".join(f"{s} {100 * a:.1f}%/{r:.3f}" for s, (a, r) in scores.items())
             print(
@@ -172,6 +198,7 @@ def main() -> None:
                 f"mistakes {mistake_rate:.1e}  solved/ratio: {summary}",
                 flush=True,
             )
+            print(f"  time since the last line: {clock.report()}", flush=True)
             # An unsolved maze scores 0, so the ratio already rewards reliability. Sizes count equally.
             score = np.mean([ratio for _, ratio in scores.values()])
             if best is None or score >= best:

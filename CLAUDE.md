@@ -12,6 +12,7 @@ npm test                               # vitest run
 npx vitest run tests/core.test.ts      # one file
 npm run build                          # tsc --noEmit, then vite build; the only type check there is
 npm run benchmark -- --mazes 20        # quick score of the built-in model; without the flag it rewrites RESULTS.md
+npm run compare -- a.safetensors b.safetensors   # models on the same mazes; --prefix compare is for final decisions only
 ```
 
 There is no linter. Match the code around you: two spaces, single quotes, semicolons, trailing commas,
@@ -26,7 +27,7 @@ There is no linter. Match the code around you: two spaces, single quotes, semico
 | `src/render` | Draws canvases: `mazeLayer.ts` caches the walls offscreen, `overlayLayer.ts` draws what moves | `core`, `engine` |
 | `src/ui` | `controls.ts` (the HUD), `urlState.ts` (share links), `exportRun.ts` (JSON runs) | `core`, `engine` |
 | `src/main.ts` | Wires them together and holds the app state | everything |
-| `scripts` | Benchmark and training fixtures, run with `vite-node` | `core`, `ui` |
+| `scripts` | Benchmark, model comparison and training fixtures, run with `vite-node` | `core`, `ui` |
 | `training` | Python that trains Mauze AI. The app never runs it. Start with `training/README.md` | |
 
 **A solver runs to the end first, then the runner replays it.** `solve()` returns a list of `SolveEvent`s

@@ -8,12 +8,10 @@
  */
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { generatorRegistry } from '../src/core/generators/registry';
 import { compileMauzeAiModel } from '../src/core/ai/inference';
 import { parseSafetensors } from '../src/core/ai/safetensors';
 import { buildSampleSafetensorsBytes } from '../src/core/ai/sampleModel';
-import { MAZE_SIZE_PRESETS, pickFarthestDeadEndExit, pickRandomStart } from '../src/core/maze';
-import { createRng } from '../src/core/rng';
+import { MAZE_SIZE_PRESETS } from '../src/core/maze';
 import {
   BUILT_IN_MODEL_CODENAME,
   BUILT_IN_MODEL_FILENAME,
@@ -21,6 +19,8 @@ import {
 } from '../src/core/solvers/builtInSolver';
 import { type MazeSolverPlugin, type SolverRunOutput, solverRegistry } from '../src/core/solvers/registry';
 import { createSafetensorsSolverPlugin } from '../src/core/solvers/safetensorsSolver';
+import { mean } from './comparison';
+import { buildSeededMaze } from './seededMaze';
 
 const MAZES_PER_SIZE = 500;
 const RESULTS_FILE = 'training/RESULTS.md';
@@ -50,7 +50,6 @@ const contenders: Array<{ label: string; plugin: MazeSolverPlugin }> = [
   { label: 'BFS', plugin: solverRegistry.get('bfs') },
 ];
 
-const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const whole = (value: number) => Math.round(value).toLocaleString('en-US');
 
 function summarise(label: string, runs: SolverRunOutput[]): string {
@@ -76,18 +75,12 @@ for (const preset of Object.values(MAZE_SIZE_PRESETS)) {
   const shortest: number[] = [];
 
   for (let i = 0; i < mazeCount; i++) {
-    // Built the way the app builds a maze from a seed. Training seeds start with "train-".
-    const root = createRng(`benchmark-${preset.key}-${i}`);
-    const { maze } = generatorRegistry
-      .get('recursive-dfs')
-      .generate({ width: preset.width, height: preset.height, rng: root.fork('generator') });
-    const placement = root.fork('placement');
-    const start = pickRandomStart(maze, placement);
-    const { exitIndex: exit, shortestPathLength } = pickFarthestDeadEndExit(maze, start, placement);
-    shortest.push(shortestPathLength);
+    // Training seeds start with "train-".
+    const input = buildSeededMaze(`benchmark-${preset.key}-${i}`, preset);
+    shortest.push(input.shortestPathLength);
 
     contenders.forEach(({ plugin }, c) => {
-      const { metrics, modelMeta, ...run } = plugin.solve({ maze, start, exit, shortestPathLength, rng: root });
+      const { metrics, modelMeta, ...run } = plugin.solve(input);
       runs[c].push({ ...run, metrics, modelMeta, events: [], finalPath: [] });
     });
   }
