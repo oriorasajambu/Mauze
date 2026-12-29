@@ -12,6 +12,7 @@ npm test                               # vitest run
 npx vitest run tests/core.test.ts      # one file
 npm run build                          # tsc --noEmit, then vite build; the only type check there is
 npm run benchmark -- --mazes 20        # quick score of the built-in models; without the flag it rewrites RESULTS.md
+npm run benchmark -- --routes 2        # the same with 2 or 3 routes to the exit; rewrites RESULTS-2-ROUTES.md or -3-
 npm run compare -- a.safetensors b.safetensors   # models on the same mazes; --prefix compare is for final decisions only
 ```
 
@@ -71,7 +72,8 @@ weights of each load on first use, so `solve()` throws until `load()` has finish
 - **Load files in `public/` through `import.meta.env.BASE_URL`**, never from a path that starts with `/`.
 
 - **A new built-in model takes the next codename** in `training/README.md`, a new solver id and a new file name, and
-  ships with a fresh `RESULTS.md`. Older models stay, because shared links name them.
+  ships with a fresh `RESULTS.md`, `RESULTS-2-ROUTES.md` and `RESULTS-3-ROUTES.md`. Older models stay, because shared
+  links name them.
 
 ## Testing and shipping
 

@@ -14,7 +14,7 @@ Everything runs on the page. There is no server, and nothing you upload leaves y
 - **Choose 1, 2 or 3 routes to the exit.** Each one has its own length. See [below](#several-routes).
 - **Race two mice, or send one alone.** The built-in solvers are A\* (Manhattan distance),
   breadth-first search (BFS) and [Mauze AI](#mauze-ai).
-- **Compare them live:** steps taken, cells explored, backtracks, optimal ratio and solve time.
+- **Compare them live:** steps taken, cells explored, backtracks, optimal ratio, route taken and solve time.
 - **Control playback:** play, pause, step forward, restart, skip to the end, and speeds from 1x to Instant.
 - **Bring your own AI:** drop in a `.safetensors` model and it joins the solver list. See
   [below](#bring-your-own-ai).
@@ -45,6 +45,11 @@ route. An AI mouse walks every step, including the way back out of a dead end.
 With 2 or 3 routes, one or two walls of the same maze are opened, and the exit moves to a spot with two ways in. Every
 route is at least 15% longer than the next faster one, and the slowest is at most 1.5 times as long as the fastest. The
 same seed always gives the same routes. The fastest one is shorter than the single route would be, so runs are shorter too.
+
+The panel lists the length of every route, and *Route taken* says which one a mouse ended up on, with 1 for the fastest.
+*Optimal ratio* always compares with the fastest. A\* and BFS always find it. An AI mouse walks to the first way in that
+it finds, so it often ends up on a slower one: see the scores with [2 routes](training/RESULTS-2-ROUTES.md) and with
+[3 routes](training/RESULTS-3-ROUTES.md).
 
 ## Mauze AI
 

@@ -12,7 +12,7 @@ import {
   openPassageCount,
 } from '../src/core/maze';
 import { recursiveDfsGenerator } from '../src/core/generators/recursiveDfs';
-import { MAX_ROUTE_SPREAD, MIN_ROUTE_GAP, withOpenings } from '../src/core/routes';
+import { MAX_ROUTE_SPREAD, MIN_ROUTE_GAP, routeTaken, withOpenings } from '../src/core/routes';
 import { createRng } from '../src/core/rng';
 import { solverRegistry } from '../src/core/solvers/registry';
 import { Runner } from '../src/engine/runner';
@@ -104,6 +104,13 @@ describe.each([2, 3] as const)('Mazes with %i routes', (count) => {
       expect(pick(buildSeededRoutes(seed, preset, count))).toEqual(pick(buildSeededRoutes(seed, preset, count)));
     }
   });
+});
+
+it('tells which route a path is by its length', () => {
+  const pathOf = (steps: number) => Array.from({ length: steps + 1 }, (_, i) => i);
+  expect([40, 48, 59].map((steps) => routeTaken(pathOf(steps), [40, 48, 59]))).toEqual([1, 2, 3]);
+  expect(routeTaken(pathOf(41), [40, 48, 59])).toBeNull();
+  expect(routeTaken([], [40])).toBeNull(); // a mouse that never arrived
 });
 
 it('plays the openings as the last steps of the carving, and ends on the finished maze', () => {

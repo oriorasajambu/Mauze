@@ -1,8 +1,9 @@
 /**
  * Races the built-in models against A* and BFS on mazes it was never trained on, using the same code
- * the app runs, and writes the table in `training/RESULTS.md`.
+ * the app runs, and writes the tables in `training/RESULTS.md`.
  *
  *   npm run benchmark                 # the full run
+ *   npm run benchmark -- --routes 2   # mazes with 2 routes to the exit, written to training/RESULTS-2-ROUTES.md
  *   npm run benchmark -- --mazes 20   # a quick look, nothing written
  *   npm run benchmark -- --model try.safetensors   # score another file instead, nothing written
  */
@@ -14,20 +15,23 @@ import { buildSampleSafetensorsBytes } from '../src/core/ai/sampleModel';
 import { MAZE_SIZE_PRESETS } from '../src/core/maze';
 import { BUILT_IN_MODELS } from '../src/core/solvers/builtInSolver';
 import { type MazeSolverPlugin, type SolverRunOutput, solverRegistry } from '../src/core/solvers/registry';
+import { routeTaken } from '../src/core/routes';
 import { createSafetensorsSolverPlugin } from '../src/core/solvers/safetensorsSolver';
-import { mean } from './comparison';
-import { buildSeededMaze } from './seededMaze';
+import { mean, routeCount } from './comparison';
+import { buildSeededRoutes } from './seededMaze';
 
 const MAZES_PER_SIZE = 500;
-const RESULTS_FILE = 'training/RESULTS.md';
 
 const { values: options } = parseArgs({
-  options: { mazes: { type: 'string' }, model: { type: 'string' } },
+  options: { mazes: { type: 'string' }, routes: { type: 'string', default: '1' }, model: { type: 'string' } },
 });
 const mazeCount = options.mazes === undefined ? MAZES_PER_SIZE : Number(options.mazes);
 if (!Number.isInteger(mazeCount) || mazeCount < 1) {
   throw new Error('--mazes needs a whole number above zero.');
 }
+
+const routes = routeCount(options.routes);
+const resultsFile = routes === 1 ? 'training/RESULTS.md' : `training/RESULTS-${routes}-ROUTES.md`;
 
 function modelContender(label: string, bytes: Uint8Array): { label: string; plugin: MazeSolverPlugin } {
   const model = compileMauzeAiModel(parseSafetensors(bytes, label));
@@ -47,7 +51,7 @@ const contenders = [
 
 const whole = (value: number) => Math.round(value).toLocaleString('en-US');
 
-function summarise(label: string, runs: SolverRunOutput[]): string {
+function summarise(label: string, runs: SolverRunOutput[], tookFastest: number): string {
   const solved = runs.filter((run) => run.metrics.solved);
   const stoppedBy = (reason: string) =>
     runs.filter((run) => run.modelMeta?.terminationReason === reason).length;
@@ -59,43 +63,61 @@ function summarise(label: string, runs: SolverRunOutput[]): string {
     solved.length > 0 ? whole(mean(solved.map((run) => run.metrics.stepsTaken))) : 'none',
     whole(mean(runs.map((run) => run.metrics.cellsExplored))),
     `${(100 * mean(runs.map((run) => run.metrics.optimalPathRatio))).toFixed(1)}%`,
+    ...(routes === 1 ? [] : [`${((100 * tookFastest) / runs.length).toFixed(1)}%`]),
     `${mean(runs.map((run) => run.metrics.solveTimeMs)).toFixed(1)} ms`,
   ];
   return `| ${cells.join(' | ')} |`;
 }
 
+const columns = [
+  'Mouse',
+  'Solved',
+  'Stopped by loop guard',
+  'Stopped by step cap',
+  'Steps when solved',
+  'Cells explored',
+  'Optimal ratio',
+  ...(routes === 1 ? [] : ['Took the fastest route']),
+  'Solve time',
+];
 const sections: string[] = [];
 for (const preset of Object.values(MAZE_SIZE_PRESETS)) {
   const runs = contenders.map((): SolverRunOutput[] => []);
-  const shortest: number[] = [];
+  const tookFastest = contenders.map(() => 0);
+  const lengths: number[][] = [];
 
   for (let i = 0; i < mazeCount; i++) {
     // Training seeds start with "train-".
-    const input = buildSeededMaze(`benchmark-${preset.key}-${i}`, preset);
-    shortest.push(input.shortestPathLength);
+    const { routeLengths, ...input } = buildSeededRoutes(`benchmark-${preset.key}-${i}`, preset, routes);
+    lengths.push(routeLengths);
 
     contenders.forEach(({ plugin }, c) => {
-      const { metrics, modelMeta, ...run } = plugin.solve(input);
+      const { metrics, modelMeta, finalPath, ...run } = plugin.solve(input);
+      if (routeTaken(finalPath, routeLengths) === 1) tookFastest[c]++;
       runs[c].push({ ...run, metrics, modelMeta, events: [], finalPath: [] });
     });
   }
 
+  const averages = Array.from({ length: routes }, (_, i) => whole(mean(lengths.map((each) => each[i]))));
+  const described = routes === 1 ? `shortest route ${averages[0]}` : `routes of ${averages.join(' · ')}`;
   sections.push(
     [
       `## ${preset.label} (${preset.width}×${preset.height})`,
       '',
-      `${mazeCount} mazes, shortest route ${whole(mean(shortest))} steps on average.`,
+      `${mazeCount} mazes, ${described} steps on average.`,
       '',
-      '| Mouse | Solved | Stopped by loop guard | Stopped by step cap | Steps when solved | Cells explored | Optimal ratio | Solve time |',
-      '| --- | --- | --- | --- | --- | --- | --- | --- |',
-      ...contenders.map(({ label }, c) => summarise(label, runs[c])),
+      `| ${columns.join(' | ')} |`,
+      `|${' --- |'.repeat(columns.length)}`,
+      ...contenders.map(({ label }, c) => summarise(label, runs[c], tookFastest[c])),
     ].join('\n'),
   );
   console.log(`${sections.at(-1)}\n`);
 }
 
 if (options.mazes === undefined && options.model === undefined) {
-  const intro = `# Mauze AI results
+  const intro =
+    routes === 1
+      ? `# Mauze AI results
 
 Written by \`npm run benchmark\`. No maze here was used in training.
 
@@ -107,7 +129,15 @@ every cell it has seen: a fixed rule keeps it out of branches that provably don'
 
 "Optimal ratio" compares each mouse's effort with the shortest route, not the route it ends up drawing. An
 unsolved maze counts as a ratio of 0. Solve time depends on the machine.
+`
+      : `# Mauze AI results with ${routes} routes to the exit
+
+Written by \`npm run benchmark -- --routes ${routes}\`. [RESULTS.md](RESULTS.md) says how to read the numbers. The mazes have the
+same seeds as there, with walls opened until ${routes} routes lead to the exit. None of the mice was trained on such mazes.
+
+"Optimal ratio" compares with the fastest route. The routes of a maze are listed by length, averaged over the mazes.
+A mouse that didn't reach the exit counts as one that didn't take the fastest route.
 `;
-  await writeFile(RESULTS_FILE, `${intro}\n${sections.join('\n\n')}\n`);
-  console.log(`Wrote ${RESULTS_FILE}`);
+  await writeFile(resultsFile, `${intro}\n${sections.join('\n\n')}\n`);
+  console.log(`Wrote ${resultsFile}`);
 }

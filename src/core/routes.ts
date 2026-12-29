@@ -92,6 +92,12 @@ export function addRoutes(maze: MazeGrid, start: number, count: 2 | 3, rng: Rng)
   throw new Error(`No start in this ${maze.width}x${maze.height} maze has an exit with several routes.`);
 }
 
+/** Which route `path` is, 1 for the fastest, or null if it is none of them. No two routes are equally long. */
+export function routeTaken(path: readonly number[], routeLengths: readonly number[]): number | null {
+  const index = routeLengths.indexOf(path.length - 1);
+  return index === -1 ? null : index + 1;
+}
+
 /** The recording of a maze being carved, with the openings that `addRoutes` made as its last steps. */
 export function withOpenings(events: readonly CarveEvent[], width: number, opened: AddedRoutes['opened']): CarveEvent[] {
   const openings = opened.map(([from, to]): CarveEvent => ({ type: 'carve', from, to, dir: directionBetween(width, from, to)! }));

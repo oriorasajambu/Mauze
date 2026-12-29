@@ -2,7 +2,7 @@ import { MAUZE_AI_V1, MAUZE_AI_V2, MAUZE_AI_V3, MODEL_CONTRACTS } from '../core/
 import type { AiModelMetadata } from '../core/ai/inference';
 import type { MazeGeneratorPlugin } from '../core/generators/registry';
 import { MAZE_SIZE_PRESETS, type MazeSizeKey } from '../core/maze';
-import { ROUTE_COUNTS, type RouteCount } from '../core/routes';
+import { ROUTE_COUNTS, type RouteCount, routeTaken } from '../core/routes';
 import { NONE_SOLVER_ID, type MazeSolverPlugin, type SolverMetrics } from '../core/solvers/registry';
 import { SPEED_OPTIONS, type MouseTrackState, type RunnerSnapshot } from '../engine/runner';
 
@@ -13,7 +13,6 @@ export interface ControlsInitConfig {
   initialSeed: string;
   initialSize: MazeSizeKey;
   initialGen: string;
-  initialRoutes: RouteCount;
   initialSolverA: string;
   initialSolverB: string;
   initialSpeedIndex: number;
@@ -107,6 +106,12 @@ export class Controls {
   private readonly sizeButtons = new Map<MazeSizeKey, HTMLButtonElement>();
   private readonly routeButtons = new Map<RouteCount, HTMLButtonElement>();
   private readonly legendExitLabel: HTMLElement;
+  private readonly routeLengthsLabel: HTMLElement;
+  private readonly routeTakenRow: HTMLElement;
+  private readonly metricRouteA: HTMLElement;
+  private readonly metricRouteB: HTMLElement;
+  /** The length of every route in this maze, fastest first */
+  private routeLengths: number[] = [];
   private readonly seedInput: HTMLInputElement;
   private readonly genSelect: HTMLSelectElement;
   private readonly animateCarveCheckbox: HTMLInputElement;
@@ -187,7 +192,7 @@ export class Controls {
             </div>
             <h1 class="text-base font-bold tracking-wider text-slate-100">MAUZE</h1>
             <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30">
-              v5 Mauze AI
+              v5.1 Mauze AI
             </span>
           </div>
           <span id="mz-summary-badge" class="hidden sm:inline-flex items-center text-xs text-slate-400 bg-slate-800/70 border border-slate-700/70 px-2.5 py-0.5 rounded-md font-mono">
@@ -425,7 +430,7 @@ export class Controls {
             <div class="flex items-center justify-between">
               <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Live Telemetry</h2>
               <span class="text-[11px] font-mono text-emerald-400">
-                Shortest Path: <strong id="mz-optimal-len">0</strong>
+                <span id="mz-route-lengths-label">Shortest Path</span>: <strong id="mz-optimal-len">0</strong>
               </span>
             </div>
 
@@ -463,6 +468,11 @@ export class Controls {
                     <td class="py-1.5 px-2.5 font-sans text-slate-300" title="shortestPathLength / stepsTaken">Optimal Ratio</td>
                     <td id="mz-m-ratio-a" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
                     <td id="mz-m-ratio-b" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
+                  </tr>
+                  <tr id="mz-route-taken-row" class="hidden">
+                    <td class="py-1.5 px-2.5 font-sans text-slate-300" title="1 is the fastest route">Route Taken</td>
+                    <td id="mz-m-route-a" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
+                    <td id="mz-m-route-b" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
                   </tr>
                   <tr>
                     <td class="py-1.5 px-2.5 font-sans text-slate-300">Solve Time</td>
@@ -696,6 +706,10 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.metricExploredB = root.querySelector('#mz-m-exp-b') as HTMLElement;
     this.metricBacktrackA = root.querySelector('#mz-m-bt-a') as HTMLElement;
     this.metricBacktrackB = root.querySelector('#mz-m-bt-b') as HTMLElement;
+    this.routeLengthsLabel = root.querySelector('#mz-route-lengths-label') as HTMLElement;
+    this.routeTakenRow = root.querySelector('#mz-route-taken-row') as HTMLElement;
+    this.metricRouteA = root.querySelector('#mz-m-route-a') as HTMLElement;
+    this.metricRouteB = root.querySelector('#mz-m-route-b') as HTMLElement;
     this.metricRatioA = root.querySelector('#mz-m-ratio-a') as HTMLElement;
     this.metricRatioB = root.querySelector('#mz-m-ratio-b') as HTMLElement;
     this.metricTimeA = root.querySelector('#mz-m-time-a') as HTMLElement;
@@ -740,7 +754,6 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.seedInput.value = config.initialSeed;
     this.animateCarveCheckbox.checked = config.initialAnimateCarve;
     this.setActiveSize(config.initialSize);
-    this.setActiveRoutes(config.initialRoutes);
     this.setSpeedIndex(config.initialSpeedIndex);
 
     // Wire Generator & Seed Events
@@ -1053,7 +1066,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     seed: string;
     size: MazeSizeKey | 'custom';
     gen: string;
-    routes: RouteCount;
+    routeLengths: number[];
     solverA: string;
     solverB: string;
     isImported?: boolean;
@@ -1062,7 +1075,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       this.seedInput.value = params.seed;
     }
     this.setActiveSize(params.size);
-    this.setActiveRoutes(params.routes);
+    this.showRoutes(params.routeLengths);
     if (Array.from(this.genSelect.options).some((o) => o.value === params.gen)) {
       this.genSelect.value = params.gen;
     }
@@ -1088,12 +1101,17 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     }
   }
 
-  setActiveRoutes(active: RouteCount): void {
+  private showRoutes(routeLengths: number[]): void {
+    this.routeLengths = routeLengths;
+    const active = routeLengths.length;
     for (const [count, btn] of this.routeButtons.entries()) {
       btn.className = `${choiceButtonClass(count === active)} text-xs font-semibold`;
       btn.setAttribute('aria-pressed', String(count === active));
     }
     this.legendExitLabel.textContent = active === 1 ? 'Exit (Top 10% Farthest)' : 'Exit (Two Ways In)';
+    this.routeLengthsLabel.textContent = active === 1 ? 'Shortest Path' : 'Routes';
+    this.metricOptimalLength.textContent = `${routeLengths.join(' · ')} steps`;
+    this.routeTakenRow.classList.toggle('hidden', active === 1);
   }
 
   setSpeedIndex(speedIndex: number): void {
@@ -1148,7 +1166,6 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     const { phase, isPlaying, workingMaze, shortestPathLength, trackA, trackB } = snapshot;
 
     this.mazeSummaryBadge.textContent = `${workingMaze.width}×${workingMaze.height} · Opt ${shortestPathLength}`;
-    this.metricOptimalLength.textContent = `${shortestPathLength} steps`;
 
     if (isPlaying) {
       this.playPauseLabel.textContent = 'Pause';
@@ -1201,6 +1218,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.metricExploredA.textContent = mA.cellsExplored.toLocaleString();
     this.metricBacktrackA.textContent = mA.backtrackCount.toLocaleString();
     this.metricRatioA.textContent = formatRatio(mA.optimalPathRatio, startedA, trackA.solved, trackA.completed);
+    this.metricRouteA.textContent = this.formatRouteTaken(trackA);
     this.metricTimeA.textContent = formatMs(mA.solveTimeMs);
 
     if (trackB) {
@@ -1214,6 +1232,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       this.metricExploredB.textContent = mB.cellsExplored.toLocaleString();
       this.metricBacktrackB.textContent = mB.backtrackCount.toLocaleString();
       this.metricRatioB.textContent = formatRatio(mB.optimalPathRatio, startedB, trackB.solved, trackB.completed);
+      this.metricRouteB.textContent = this.formatRouteTaken(trackB);
       this.metricTimeB.textContent = formatMs(mB.solveTimeMs);
       this.setColumnMuted(false);
 
@@ -1225,6 +1244,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       this.metricExploredB.textContent = '—';
       this.metricBacktrackB.textContent = '—';
       this.metricRatioB.textContent = '—';
+      this.metricRouteB.textContent = '—';
       this.metricTimeB.textContent = '—';
       this.setColumnMuted(true);
       this.applyWinnerHighlights(null, null);
@@ -1244,6 +1264,12 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     if (text) values.textContent = text;
   }
 
+  /** Such as "2 of 3" once a mouse has arrived. Its trail is then its route, without the detours. */
+  private formatRouteTaken({ solved, activeTrail }: MouseTrackState): string {
+    const route = solved ? routeTaken(activeTrail, this.routeLengths) : null;
+    return route === null ? '—' : `${route} of ${this.routeLengths.length}`;
+  }
+
   /** What the panel says about a mouse's last move, or null for a mouse without a model. */
   private formatLogits({ lastLogits, onlyWayLeft }: MouseTrackState): string | null {
     if (onlyWayLeft) return 'Only one way left';
@@ -1258,6 +1284,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       this.metricExploredB,
       this.metricBacktrackB,
       this.metricRatioB,
+      this.metricRouteB,
       this.metricTimeB,
     ];
     for (const el of els) {
