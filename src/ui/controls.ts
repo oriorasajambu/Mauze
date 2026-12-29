@@ -171,7 +171,7 @@ export class Controls {
             </div>
             <h1 class="text-base font-bold tracking-wider text-slate-100">MAUZE</h1>
             <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30">
-              v3 Mauze AI
+              v4 Mauze AI
             </span>
           </div>
           <span id="mz-summary-badge" class="hidden sm:inline-flex items-center text-xs text-slate-400 bg-slate-800/70 border border-slate-700/70 px-2.5 py-0.5 rounded-md font-mono">
@@ -938,12 +938,12 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.aiModelShapesPre.textContent = shapeLines.join('\n');
   }
 
-  /** Show which model is downloading and hold back the actions that need it; null when done. */
-  setSolverLoading(solverName: string | null): void {
-    const loading = solverName !== null;
+  /** Show what is downloading and hold back the actions that need it; null when done. */
+  setSolverLoading(solverNames: string | null): void {
+    const loading = solverNames !== null;
     this.solverLoadingRow.classList.toggle('hidden', !loading);
     this.solverLoadingRow.classList.toggle('flex', loading);
-    this.solverLoadingLabel.textContent = loading ? `Loading ${solverName}…` : '';
+    this.solverLoadingLabel.textContent = loading ? `Loading ${solverNames}…` : '';
     const held = [
       this.releaseBtn,
       this.playPauseBtn,
@@ -1254,7 +1254,8 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
   private shortLabel(name: string): string {
     if (name.startsWith('A*')) return 'A* (h×1.001)';
     if (name.includes('BFS')) return 'BFS';
-    if (name.startsWith('Mauze AI')) return 'Mauze AI';
+    const codename = /^Mauze AI \((.+)\)$/.exec(name)?.[1];
+    if (codename) return codename;
     return name.length > 15 ? `${name.slice(0, 14)}…` : name;
   }
 }

@@ -38,6 +38,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("model", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--codename", default="trial", help="for a model that ships, see training/README.md")
     args = parser.parse_args()
 
     network = load_model(args.model)
@@ -60,7 +61,7 @@ def main() -> None:
         before, after = (play(walls, SIZES[size], starts, exits, to_arrays(n))[0] for n in (network, trimmed))
         if (before != after).any():
             raise SystemExit(f"The trimmed model plays {(before != after).sum()} {size} mazes differently.")
-    save_model(trimmed, args.out, half=False)
+    save_model(trimmed, args.out, half=False, codename=args.codename)
     print(f"{states} states  {network.sizes} -> {trimmed.sizes}")
 
 
