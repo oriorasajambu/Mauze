@@ -40,6 +40,9 @@ export interface ControlsCallbacks {
   onImportJsonFile: (file: File) => void;
   onResetCamera: () => void;
   onZoomStep: (factor: number) => void;
+  onStartTour?: () => void;
+  onContractModalOpen?: () => void;
+  onFileDragStart?: () => void;
 }
 
 function formatRatio(ratio: number, hasStarted: boolean, solved: boolean, completed: boolean): string {
@@ -86,6 +89,8 @@ function describeTrackStatus(track: MouseTrackState): { text: string; colorClass
  * Caches DOM element references so 60 FPS live telemetry updates never rebuild the DOM.
  */
 export class Controls {
+  readonly rootElement: HTMLElement;
+  readonly tourButton: HTMLButtonElement;
   readonly mazeCanvas: HTMLCanvasElement;
   readonly overlayCanvas: HTMLCanvasElement;
   readonly canvasViewport: HTMLElement;
@@ -195,26 +200,33 @@ export class Controls {
             <span>AI Contract</span>
           </button>
 
-          <button id="mz-copy-link" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
-            <svg class="w-3.5 h-3.5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-            </svg>
-            <span id="mz-copy-link-label">Share Link</span>
+          <button id="mz-tour-btn" type="button" title="Guided Tour" aria-label="Start guided tour"
+            class="inline-flex items-center justify-center w-7 h-7 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+            ?
           </button>
 
-          <button id="mz-export-json" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
-            <svg class="w-3.5 h-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
-            </svg>
-            <span>Export JSON</span>
-          </button>
+          <div id="mz-data-actions" class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <button id="mz-copy-link" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+              <svg class="w-3.5 h-3.5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+              </svg>
+              <span id="mz-copy-link-label">Share Link</span>
+            </button>
 
-          <button id="mz-import-json" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
-            <svg class="w-3.5 h-3.5 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M17 8l-5-5m0 0L7 8m5-5v12" />
-            </svg>
-            <span>Import JSON</span>
-          </button>
+            <button id="mz-export-json" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+              <svg class="w-3.5 h-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
+              </svg>
+              <span>Export JSON</span>
+            </button>
+
+            <button id="mz-import-json" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+              <svg class="w-3.5 h-3.5 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M17 8l-5-5m0 0L7 8m5-5v12" />
+              </svg>
+              <span>Import JSON</span>
+            </button>
+          </div>
           <input id="mz-import-input" type="file" accept=".json,application/json" class="hidden" />
         </div>
       </header>
@@ -224,7 +236,7 @@ export class Controls {
         <!-- Left HUD Control Sidebar -->
         <aside class="w-full lg:w-[380px] xl:w-[404px] shrink-0 bg-slate-900/90 border-b lg:border-b-0 lg:border-r border-slate-800/90 overflow-y-auto p-3.5 space-y-3 max-h-[48vh] lg:max-h-none z-10">
           <!-- 1. Maze Generation Card -->
-          <section class="rounded-xl bg-slate-950/65 border border-slate-800/90 p-3 space-y-2.5">
+          <section id="mz-card-generator" class="rounded-xl bg-slate-950/65 border border-slate-800/90 p-3 space-y-2.5">
             <div class="flex items-center justify-between">
               <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Maze Generator</h2>
               <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
@@ -258,7 +270,7 @@ export class Controls {
           </section>
 
           <!-- 2. Bring Your Own AI (.safetensors Upload) Card -->
-          <section class="rounded-xl bg-slate-950/65 border border-violet-500/30 p-3 space-y-2.5">
+          <section id="mz-card-byo-ai" class="rounded-xl bg-slate-950/65 border border-violet-500/30 p-3 space-y-2.5">
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-1.5">
                 <span class="w-2 h-2 rounded-full bg-violet-400"></span>
@@ -307,7 +319,7 @@ export class Controls {
           </section>
 
           <!-- 3. Mice & Solvers Arena Card -->
-          <section class="rounded-xl bg-slate-950/65 border border-slate-800/90 p-3 space-y-2.5">
+          <section id="mz-card-solver-arena" class="rounded-xl bg-slate-950/65 border border-slate-800/90 p-3 space-y-2.5">
             <div class="flex items-center justify-between">
               <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Solver Arena</h2>
               <span class="text-[11px] text-slate-500">AI vs. Classical</span>
@@ -346,7 +358,7 @@ export class Controls {
           </section>
 
           <!-- 4. Playback Controls Card -->
-          <section class="rounded-xl bg-slate-950/65 border border-slate-800/90 p-3 space-y-2.5">
+          <section id="mz-card-playback" class="rounded-xl bg-slate-950/65 border border-slate-800/90 p-3 space-y-2.5">
             <div class="flex items-center justify-between text-xs">
               <span id="mz-phase-badge" class="font-medium text-slate-300">Ready</span>
               <span id="mz-step-counter" class="font-mono text-[11px] text-slate-400">Step 0 / 0</span>
@@ -393,7 +405,7 @@ export class Controls {
           </section>
 
           <!-- 5. Live Comparison Telemetry Card -->
-          <section class="rounded-xl bg-slate-950/65 border border-slate-800/90 p-3 space-y-2">
+          <section id="mz-card-telemetry" class="rounded-xl bg-slate-950/65 border border-slate-800/90 p-3 space-y-2">
             <div class="flex items-center justify-between">
               <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Live Telemetry</h2>
               <span class="text-[11px] font-mono text-emerald-400">
@@ -607,6 +619,8 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     container.appendChild(root);
 
     // Grab element refs
+    this.rootElement = root;
+    this.tourButton = root.querySelector('#mz-tour-btn') as HTMLButtonElement;
     this.mazeCanvas = root.querySelector('#mz-maze-canvas') as HTMLCanvasElement;
     this.overlayCanvas = root.querySelector('#mz-overlay-canvas') as HTMLCanvasElement;
     this.canvasViewport = root.querySelector('#mz-viewport') as HTMLElement;
@@ -765,6 +779,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     });
 
     const openModal = () => {
+      callbacks.onContractModalOpen?.();
       this.contractModal.classList.remove('hidden');
       this.contractModal.classList.add('flex');
     };
@@ -773,6 +788,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       this.contractModal.classList.remove('flex');
     };
 
+    this.tourButton.addEventListener('click', () => callbacks.onStartTour?.());
     (root.querySelector('#mz-open-spec-top') as HTMLButtonElement).addEventListener('click', openModal);
     (root.querySelector('#mz-open-spec-card') as HTMLButtonElement).addEventListener('click', openModal);
     (root.querySelector('#mz-ai-error-spec') as HTMLButtonElement).addEventListener('click', openModal);
@@ -847,6 +863,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     let dragDepth = 0;
     window.addEventListener('dragenter', (e) => {
       if (e.dataTransfer?.types.includes('Files')) {
+        callbacks.onFileDragStart?.();
         dragDepth++;
         this.setDragOverlayVisible(true);
       }

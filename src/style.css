@@ -33,3 +33,21 @@
     background: rgba(100, 116, 139, 0.9);
   }
 }
+
+.mz-cm-cutout,
+.mz-cm-ring {
+  transition: x 220ms ease, y 220ms ease, width 220ms ease, height 220ms ease;
+}
+
+.mz-cm-popover {
+  transition: left 220ms ease, top 220ms ease, opacity 180ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mz-cm-cutout,
+  .mz-cm-ring,
+  .mz-cm-popover {
+    transition: none;
+  }
+}
+
