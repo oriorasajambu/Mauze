@@ -57,8 +57,8 @@ weights of each load on first use, so `solve()` throws until `load()` has finish
   README and the contract window in `controls.ts` describe them too, and `training/mauze_env.py` copies their
   observation. `mauze-ai-v3` has the inputs of v2, and the app keeps a map for the mouse (`src/core/ai/mazeMap.ts`).
   Which contract does that is its `usesMap` property, never a check on the version text.
-- **The map rule relies on mazes without loops.** It closes a branch for good, which is only right if the branch has a
-  single way in. A generator that makes loops needs its own check of the rule first.
+- **The map rule never closes the last way to the exit, but with loops it can close the fastest.** `mazeMap.ts` says why.
+  `tests/mazeMap.test.ts` checks it on mazes with 2 and 3 routes. Give any other kind of loop its own check there.
 - **The Python engine copy must match the TypeScript one.** After changing the generator, exit picker, `Rng` or
   observation, run `npm run fixtures` and `pytest training`, then retrain. After editing `mauze_env.py`, delete
   `training/__pycache__` first: Numba does not notice changes to functions imported from another file.
