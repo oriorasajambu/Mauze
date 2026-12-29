@@ -115,9 +115,9 @@ it('keeps the start, the exit and the first opening between two routes and three
 
 // Recorded once this shipped. A shared link with 2 or 3 routes depends on it.
 it.each<[MazeSizeKey, number, number, number[]]>([
-  ['small', 161, 37, [44, 58, 82]],
+  ['small', 205, 165, [52, 60, 78]],
   ['medium', 21, 416, [133, 167, 199]],
-  ['big', 3508, 1779, [607, 751, 963]],
+  ['big', 2549, 2398, [649, 763, 913]],
   ['massive', 9946, 13738, [1018, 1188, 1426]],
 ])('builds the recorded three routes on %s', (size, start, exit, routeLengths) => {
   const built = buildSeededRoutes(`three-routes-${size}`, MAZE_SIZE_PRESETS[size], 3);

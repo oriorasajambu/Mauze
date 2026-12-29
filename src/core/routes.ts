@@ -18,14 +18,14 @@ export type RouteCount = 1 | 2 | 3;
 /** Every route is at least this many times as long as the next faster one. */
 export const MIN_ROUTE_GAP = 1.15;
 /** The slowest route is at most this many times as long as the fastest. */
-export const MAX_ROUTE_SPREAD = 2;
+export const MAX_ROUTE_SPREAD = 1.5;
 /** The two ways into the exit part within this share of the faster one. */
 export const MAX_SHARED_START = 0.5;
 
 /** Exits come from the best tenth, those whose faster way in is longest. */
 const TOP_EXIT_FRACTION = 0.1;
 const EXITS_PER_START = 5;
-/** Far above need: 10 starts were the most that 3,260 test mazes took. */
+/** Far above need: 20 starts were the most that 3,260 test mazes took. A spread of 1.35 would need far more. */
 const MAX_STARTS = 500;
 
 export interface AddedRoutes {
