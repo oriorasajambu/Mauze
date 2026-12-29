@@ -25,7 +25,7 @@ There is no linter. Match the code around you: two spaces, single quotes, semico
 | --- | --- | --- |
 | `src/core` | Mazes, random numbers, generators, solvers, AI models. No DOM, so tests run it in Node | only `core` |
 | `src/engine` | `runner.ts` plays recorded events back, `camera.ts` zooms and pans | `core` |
-| `src/render` | Draws canvases: `mazeLayer.ts` caches the walls offscreen, or only those one mouse has seen, `overlayLayer.ts` draws what moves | `core`, `engine` |
+| `src/render` | Draws canvases: `mazeLayer.ts` caches the walls offscreen, or only those one mouse has seen, `overlayLayer.ts` draws the routes and what moves | `core`, `engine` |
 | `src/ui` | `controls.ts` (the HUD), `urlState.ts` (share links), `exportRun.ts` (JSON runs) | `core`, `engine` |
 | `src/main.ts` | Wires them together and holds the app state | everything |
 | `scripts` | Benchmark, model comparison and training fixtures, run with `vite-node` | `core`, `ui` |

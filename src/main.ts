@@ -15,7 +15,7 @@ import {
   toIndex,
 } from './core/maze';
 import { type Rng, createRng, generateRandomSeed } from './core/rng';
-import { type RouteCount, addRoutes, withOpenings } from './core/routes';
+import { type RouteCount, addRoutes, findRoutes, withOpenings } from './core/routes';
 import { isLazySolver } from './core/solvers/builtInSolver';
 import {
   DEFAULT_SOLVER_A_ID,
@@ -372,6 +372,8 @@ function bootstrap(): void {
             isImported: true,
           };
 
+          overlayLayer.setRoutes(findRoutes(imported.maze, imported.startIndex, imported.exitIndex, imported.routeLengths));
+
           if (preset !== 'custom') {
             currentUrlState = {
               seed: imported.raw.seed,
@@ -607,6 +609,8 @@ function bootstrap(): void {
       solverB,
       isImported: false,
     };
+
+    overlayLayer.setRoutes(findRoutes(activeContext.finalMaze, startIndex, exitIndex, routeLengths));
 
     controls.syncControlsState({
       ...currentUrlState,

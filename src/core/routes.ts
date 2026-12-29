@@ -7,10 +7,12 @@ import {
   carveBetween,
   computeBfsDistances,
   directionBetween,
+  getAccessibleNeighbors,
   hasWallByIndex,
   isDeadEnd,
   neighborIndex,
   pickRandomStart,
+  reconstructPath,
 } from './maze';
 import type { Rng } from './rng';
 
@@ -19,6 +21,22 @@ export type RouteCount = 1 | 2 | 3;
 
 export const ROUTE_COUNTS: readonly RouteCount[] = [1, 2, 3];
 export const DEFAULT_ROUTE_COUNT: RouteCount = 1;
+
+export interface RouteLook {
+  name: string;
+  color: string;
+}
+
+const SHORTEST: RouteLook = { name: 'Shortest', color: '#22c55e' };
+const MIDDLE: RouteLook = { name: 'Middle', color: '#f97316' };
+const LONGEST: RouteLook = { name: 'Longest', color: '#ef4444' };
+
+/** What the routes of a maze are called and drawn in, fastest first. */
+export const ROUTE_LOOKS: Record<RouteCount, readonly RouteLook[]> = {
+  1: [SHORTEST],
+  2: [SHORTEST, LONGEST],
+  3: [SHORTEST, MIDDLE, LONGEST],
+};
 
 /** Every route is at least this many times as long as the next faster one. */
 export const MIN_ROUTE_GAP = 1.15;
@@ -90,6 +108,57 @@ export function addRoutes(maze: MazeGrid, start: number, count: 2 | 3, rng: Rng)
     }
   }
   throw new Error(`No start in this ${maze.width}x${maze.height} maze has an exit with several routes.`);
+}
+
+/**
+ * The cells of every route from the start to the exit, fastest first, for drawing them. No solver gets these.
+ * A file made by hand can hold a maze whose routes differ from `routeLengths`. Then it is only the fastest one.
+ */
+export function findRoutes(maze: MazeGrid, start: number, exit: number, routeLengths: readonly number[]): number[][] {
+  const open = closeDeadEnds(maze, start, exit);
+  const maxVisits = open.length * 8; // Far above need, for loops that lead nowhere in a maze made by hand
+  const onPath = new Uint8Array(open.length);
+  const routes: number[][] = [];
+  const path = [start];
+  const waiting = [neighborsIn(maze, open, start)];
+  onPath[start] = 1;
+
+  for (let visits = 0; path.length > 0 && visits < maxVisits && routes.length <= routeLengths.length; visits++) {
+    const next = waiting[waiting.length - 1].pop();
+    if (next === undefined) {
+      waiting.pop();
+      onPath[path.pop()!] = 0;
+    } else if (next === exit) {
+      routes.push([...path, exit]);
+    } else if (onPath[next] === 0) {
+      onPath[next] = 1;
+      path.push(next);
+      waiting.push(neighborsIn(maze, open, next));
+    }
+  }
+
+  routes.sort((a, b) => a.length - b.length);
+  const isAsExpected = routes.length === routeLengths.length && routes.every((route, i) => route.length - 1 === routeLengths[i]);
+  return isAsExpected ? routes : [reconstructPath(computeBfsDistances(maze, start).parents, start, exit)];
+}
+
+/** 1 for every cell that is left after closing the dead ends one by one, except for the start and the exit. */
+function closeDeadEnds(maze: MazeGrid, start: number, exit: number): Uint8Array {
+  const open = new Uint8Array(maze.walls.length).fill(1);
+  for (let cell = 0; cell < open.length; cell++) {
+    let at = cell;
+    while (open[at] === 1 && at !== start && at !== exit) {
+      const neighbors = neighborsIn(maze, open, at);
+      if (neighbors.length > 1) break;
+      open[at] = 0;
+      if (neighbors.length === 1) at = neighbors[0];
+    }
+  }
+  return open;
+}
+
+function neighborsIn(maze: MazeGrid, open: Uint8Array, cell: number): number[] {
+  return getAccessibleNeighbors(maze, cell).filter((neighbor) => open[neighbor] === 1);
 }
 
 /** Which route `path` is, 1 for the fastest, or null if it is none of them. No two routes are equally long. */

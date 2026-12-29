@@ -3,7 +3,7 @@ import type { AiModelMetadata } from '../core/ai/inference';
 import type { MoveLeg } from '../core/events';
 import type { MazeGeneratorPlugin } from '../core/generators/registry';
 import { MAZE_SIZE_PRESETS, type MazeSizeKey } from '../core/maze';
-import { ROUTE_COUNTS, type RouteCount, routeTaken } from '../core/routes';
+import { ROUTE_COUNTS, ROUTE_LOOKS, type RouteCount, routeTaken } from '../core/routes';
 import { NONE_SOLVER_ID, type MazeSolverPlugin, type SolverMetrics } from '../core/solvers/registry';
 import { SPEED_OPTIONS, type MouseTrackState, type RunnerSnapshot } from '../engine/runner';
 
@@ -117,6 +117,7 @@ export class Controls {
   private readonly sizeButtons = new Map<MazeSizeKey, HTMLButtonElement>();
   private readonly routeButtons = new Map<RouteCount, HTMLButtonElement>();
   private readonly legendExitLabel: HTMLElement;
+  private readonly legendRoutes: HTMLElement;
   private readonly routeLengthsLabel: HTMLElement;
   private readonly routeTakenRow: HTMLElement;
   private readonly metricRouteA: HTMLElement;
@@ -564,6 +565,7 @@ export class Controls {
               <span class="inline-flex items-center gap-1.5">
                 <span class="w-2.5 h-2.5 rounded-sm bg-amber-400"></span><span id="mz-legend-exit"></span>
               </span>
+              <span id="mz-legend-routes" class="contents"></span>
               <span id="mz-legend-a" class="inline-flex items-center gap-1.5">
                 <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>Mouse A
               </span>
@@ -735,6 +737,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.mazeSummaryBadge = root.querySelector('#mz-summary-badge') as HTMLElement;
     this.importedBadge = root.querySelector('#mz-imported-badge') as HTMLElement;
     this.legendExitLabel = root.querySelector('#mz-legend-exit') as HTMLElement;
+    this.legendRoutes = root.querySelector('#mz-legend-routes') as HTMLElement;
     this.legendMouseAItem = root.querySelector('#mz-legend-a') as HTMLElement;
     this.legendMouseBItem = root.querySelector('#mz-legend-b') as HTMLElement;
     this.hoverCoordBadge = root.querySelector('#mz-hover-coord') as HTMLElement;
@@ -1169,7 +1172,12 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     }
     this.legendExitLabel.textContent = active === 1 ? 'Exit (Top 10% Farthest)' : 'Exit (Two Ways In)';
     this.routeLengthsLabel.textContent = active === 1 ? 'Shortest Path' : 'Routes';
-    this.metricOptimalLength.textContent = `${routeLengths.join(' · ')} steps`;
+    const looks = ROUTE_LOOKS[active as RouteCount];
+    this.legendRoutes.innerHTML = looks
+      .map(({ name, color }) => `<span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-1 rounded-full" style="background: ${color}"></span>${name}</span>`)
+      .join('');
+    const lengths = looks.map(({ color }, i) => `<span style="color: ${color}">${routeLengths[i]}</span>`);
+    this.metricOptimalLength.innerHTML = `${lengths.join(' · ')} steps`;
     this.routeTakenRow.classList.toggle('hidden', active === 1);
   }
 
