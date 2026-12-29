@@ -11,6 +11,7 @@ import {
   getAccessibleNeighbors,
   reconstructPath,
 } from '../core/maze';
+import { markView, viewSizeOf } from '../core/sight';
 import type { SolverMetrics, SolverRunOutput } from '../core/solvers/registry';
 
 export type RunnerPhase = 'carving' | 'ready' | 'solving' | 'finished';
@@ -46,6 +47,10 @@ export interface MouseTrackState {
   facing: DirectionBit;
   explored: Uint8Array;
   frontier: Uint8Array;
+  /** Cells across the square the mouse sees around itself */
+  readonly viewSize: number;
+  /** 1 for every cell the mouse has seen so far. Only for drawing: a solver never gets it. */
+  readonly seen: Uint8Array;
   parents: Int32Array;
   activeTrail: number[];
   lastLogits: [number, number, number, number] | null;
@@ -398,7 +403,7 @@ export class Runner {
     const parents = new Int32Array(total);
     parents.fill(-1);
 
-    return {
+    const track: MouseTrackState = {
       slot,
       solverId: output.solverId,
       solverName: output.solverName,
@@ -409,6 +414,8 @@ export class Runner {
       facing: E,
       explored: new Uint8Array(total),
       frontier: new Uint8Array(total),
+      viewSize: viewSizeOf(output),
+      seen: new Uint8Array(total),
       parents,
       activeTrail: [this.session.startIndex],
       lastLogits: null,
@@ -427,6 +434,13 @@ export class Runner {
         solveTimeMs: output.metrics.solveTimeMs,
       },
     };
+    this.lookAround(track);
+    return track;
+  }
+
+  /** Mark what the mouse sees from where it is now. */
+  private lookAround({ seen, currentCell, viewSize }: MouseTrackState): void {
+    markView(seen, this.session.finalMaze, currentCell, viewSize);
   }
 
   private resetTrackInPlace(track: MouseTrackState): void {
@@ -451,6 +465,8 @@ export class Runner {
       optimalPathRatio: 1,
       solveTimeMs: track.finalMetrics.solveTimeMs,
     };
+    track.seen.fill(0);
+    this.lookAround(track);
   }
 
   private resetSolverTracks(): void {
@@ -712,6 +728,7 @@ export class Runner {
           break;
         }
       }
+      this.lookAround(track);
     }
 
     if (!track.completed) {
