@@ -41,7 +41,10 @@ ruled out. Short training trials on top of the map gained nothing.
 - A direction is allowed while an open door lies that way. Once the exit is in the tree, only the way to it is allowed.
 - With one way left the app doesn't ask the network, so that move has no scores.
 
-**It needs mazes without loops.** With loops, a closed door could still lead to the exit by another way.
+**Loops make it slower, never stuck without a way.** Several routes to the exit make loops. A closed door may then hide a
+shortcut that comes back into known cells, so Cypher can miss the fastest route. A way to the exit still always stays
+open: take any route to it and look at the last point where that route leaves the tree. From there it never comes back, so
+the flood reaches the door at that point. In 236,000 steps on mazes with loops, no step was left without one.
 
 **Training for v3 needs a Python copy of the map first.** Only the observation is copied so far, and that is v2's.
 

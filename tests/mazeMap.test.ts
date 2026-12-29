@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSeededMaze } from '../scripts/seededMaze';
+import { buildSeededMaze, buildSeededRoutes } from '../scripts/seededMaze';
 import { MazeMap } from '../src/core/ai/mazeMap';
 import {
   DIRECTIONS,
@@ -128,6 +128,47 @@ describe.each(Object.values(MAZE_SIZE_PRESETS))('The map on $label mazes', ({ ke
         if (!isAllowed(allowed, cell, towardsExit[cell])) problems.push(`maze ${i}, step ${step}: true way closed`);
 
         cell = walks[name]({ cell, next: getAccessibleNeighbors(maze, cell), allowed, visits, rng });
+      }
+    }
+    expect(problems).toEqual([]);
+  }, 60_000);
+});
+
+describe.each([2, 3] as const)('The map on mazes with %i routes', (count) => {
+  it.each(Object.values(MAZE_SIZE_PRESETS))('never closes the last way to the exit on $label', (preset) => {
+    const mazes = { small: 60, medium: 15, big: 3, massive: 1 }[preset.key];
+    const problems: string[] = [];
+    for (let i = 0; i < mazes; i++) {
+      const { maze, start, exit } = buildSeededRoutes(`map-routes-${preset.key}-${i}`, preset, count);
+      const isOpen = (from: number, to: number) => canMove(maze, from, directionBetween(maze.width, from, to)!);
+      const rng = createRng(`walk-${i}`);
+      const map = new MazeMap(maze, start, exit, 11);
+      const known = new Uint8Array(maze.walls.length);
+      const visits = new Uint16Array(maze.walls.length);
+
+      let cell = start;
+      for (let step = 0; step < 1500 && cell !== exit; step++) {
+        visits[cell]++;
+        for (const seen of windowCells(maze, cell, 11)) known[seen] = 1;
+        map.look(cell);
+        const next = getAccessibleNeighbors(maze, cell);
+        const allowed = map.allowedDirections(cell);
+        const allowedNext = next.filter((to) => (allowed & directionBetween(maze.width, cell, to)!) !== 0);
+
+        // The real maze decides here, not what the mouse knows: the cells that lead to the exit without entering the tree.
+        const tree = reachable(maze, start, (from, to) => known[to] === 1 && isOpen(from, to));
+        const beyond = reachable(maze, exit, (from, to) => !tree[to] && isOpen(from, to));
+        const leadsOn = (from: number) =>
+          tree[exit] ? from === exit : getAccessibleNeighbors(maze, from).some((to) => !tree[to] && beyond[to] === 1);
+        const isRealWay = (way: number) =>
+          reachable(maze, way, (from, to) => to !== cell && tree[to] === 1 && isOpen(from, to)).some(
+            (isHere, from) => isHere === 1 && leadsOn(from),
+          );
+        if (!allowedNext.some(isRealWay)) problems.push(`maze ${i}, step ${step}: no way left`);
+
+        // It strays from the map at first, which is when a wrongly closed door would do harm.
+        const strays = step < 3 * maze.width || allowedNext.length === 0;
+        cell = rng.pick(leastVisited(strays ? next : allowedNext, visits));
       }
     }
     expect(problems).toEqual([]);

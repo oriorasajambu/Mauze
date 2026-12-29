@@ -94,7 +94,7 @@ export function createSafetensorsSolverPlugin(
 
       while (currCell !== exit && stepsTaken < stepCap) {
         map?.look(currCell);
-        // The map always leaves a way in a maze without loops. If it ever left none, every open one would count.
+        // The map always leaves a way, with loops or without. If it ever left none, every open one would count.
         const allowed = map?.allowedDirections(currCell) || ALL_WALLS;
 
         // With a single way left there is nothing to ask the model. -1 means there is a choice.

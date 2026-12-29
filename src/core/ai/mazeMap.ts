@@ -22,8 +22,11 @@ interface Door {
  * unknown. It closes for good once the exit cannot be behind it, whatever the unseen cells look like.
  * A way is worth taking only while an open door lies that way, or the exit itself once it is in the tree.
  *
- * This holds only for mazes without loops, where a branch has a single way in. It reads the walls of a cell only
- * after that cell has been in the window.
+ * With loops, when several routes lead to the exit, a way to the exit still always stays open. Take any route to it and
+ * look at the last point where that route leaves the tree: the flood reaches the door there. But a door may then close on
+ * a shortcut that comes back into the tree, so the mouse can miss the fastest route.
+ *
+ * It reads the walls of a cell only after that cell has been in the window.
  */
 export class MazeMap {
   private readonly radius: number;
