@@ -1,5 +1,6 @@
 import { MAUZE_AI_V1, MAUZE_AI_V2, MAUZE_AI_V3, MODEL_CONTRACTS } from '../core/ai/contract';
 import type { AiModelMetadata } from '../core/ai/inference';
+import type { MoveLeg } from '../core/events';
 import type { MazeGeneratorPlugin } from '../core/generators/registry';
 import { MAZE_SIZE_PRESETS, type MazeSizeKey } from '../core/maze';
 import { ROUTE_COUNTS, type RouteCount, routeTaken } from '../core/routes';
@@ -74,12 +75,20 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+const LEG_LABELS: Record<MoveLeg, string> = { explore: 'Exploring', return: 'Walking back', run: 'Fast run' };
+
+/** The steps before and during the fast run, which is null until it starts, or if there is none */
+function splitSteps({ stepsTaken, legSteps }: SolverMetrics): { search: number; fastRun: number | null } {
+  const fastRun = legSteps?.run || null;
+  return { search: stepsTaken - (fastRun ?? 0), fastRun };
+}
+
 function describeTrackStatus(track: MouseTrackState): { text: string; colorClass: string } {
   if (track.cursor === 0) {
     return { text: 'Ready', colorClass: 'text-slate-400' };
   }
   if (!track.completed) {
-    return { text: 'Running', colorClass: 'text-sky-300' };
+    return { text: track.leg ? LEG_LABELS[track.leg] : 'Running', colorClass: 'text-sky-300' };
   }
   if (track.solved) {
     return { text: 'Solved', colorClass: 'text-emerald-300 font-semibold' };
@@ -163,6 +172,10 @@ export class Controls {
   private readonly metricStatusB: HTMLElement;
   private readonly metricStepsA: HTMLElement;
   private readonly metricStepsB: HTMLElement;
+  /** Two rows that show only while a mouse races that searches first and then runs */
+  private readonly legStepsRows: readonly HTMLElement[];
+  private readonly metricSearch: Record<MouseTrackState['slot'], HTMLElement>;
+  private readonly metricFastRun: Record<MouseTrackState['slot'], HTMLElement>;
   private readonly metricExploredA: HTMLElement;
   private readonly metricExploredB: HTMLElement;
   private readonly metricBacktrackA: HTMLElement;
@@ -470,6 +483,16 @@ export class Controls {
                     <td id="mz-m-steps-a" class="py-1.5 px-2.5 text-right text-slate-100">0</td>
                     <td id="mz-m-steps-b" class="py-1.5 px-2.5 text-right text-slate-100">0</td>
                   </tr>
+                  <tr id="mz-search-row" class="hidden">
+                    <td class="py-1.5 px-2.5 font-sans text-slate-300" title="Exploring, plus the walk back to Start">Search Steps</td>
+                    <td id="mz-m-search-a" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
+                    <td id="mz-m-search-b" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
+                  </tr>
+                  <tr id="mz-fast-run-row" class="hidden">
+                    <td class="py-1.5 px-2.5 font-sans text-slate-300" title="From Start to Exit, after the search">Fast Run Steps</td>
+                    <td id="mz-m-fast-run-a" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
+                    <td id="mz-m-fast-run-b" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
+                  </tr>
                   <tr>
                     <td class="py-1.5 px-2.5 font-sans text-slate-300">Cells Explored</td>
                     <td id="mz-m-exp-a" class="py-1.5 px-2.5 text-right text-slate-100">0</td>
@@ -725,6 +748,15 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.metricStatusB = root.querySelector('#mz-m-status-b') as HTMLElement;
     this.metricStepsA = root.querySelector('#mz-m-steps-a') as HTMLElement;
     this.metricStepsB = root.querySelector('#mz-m-steps-b') as HTMLElement;
+    this.legStepsRows = [...root.querySelectorAll<HTMLElement>('#mz-search-row, #mz-fast-run-row')];
+    this.metricSearch = {
+      A: root.querySelector('#mz-m-search-a') as HTMLElement,
+      B: root.querySelector('#mz-m-search-b') as HTMLElement,
+    };
+    this.metricFastRun = {
+      A: root.querySelector('#mz-m-fast-run-a') as HTMLElement,
+      B: root.querySelector('#mz-m-fast-run-b') as HTMLElement,
+    };
     this.metricExploredA = root.querySelector('#mz-m-exp-a') as HTMLElement;
     this.metricExploredB = root.querySelector('#mz-m-exp-b') as HTMLElement;
     this.metricBacktrackA = root.querySelector('#mz-m-bt-a') as HTMLElement;
@@ -1282,12 +1314,24 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       this.applyWinnerHighlights(null, null);
     }
 
+    const isSearchShown = [trackA, trackB].some((track) => track?.leg);
+    for (const row of this.legStepsRows) row.classList.toggle('hidden', !isSearchShown);
+    this.showLegSteps('A', trackA);
+    this.showLegSteps('B', trackB);
+
     // Update live per-step AI logits strip if active
     const logitsA = this.formatLogits(trackA);
     const logitsB = trackB ? this.formatLogits(trackB) : null;
     this.logitsPanel.classList.toggle('hidden', !logitsA && !logitsB);
     this.showLogitsRow(this.logitsRowA, this.logitsValuesA, logitsA);
     this.showLogitsRow(this.logitsRowB, this.logitsValuesB, logitsB);
+  }
+
+  /** A mouse that makes a single run searches all the way, and never makes a fast run. */
+  private showLegSteps(slot: MouseTrackState['slot'], track: MouseTrackState | null): void {
+    const { search, fastRun } = track ? splitSteps(track.liveMetrics) : { search: null, fastRun: null };
+    this.metricSearch[slot].textContent = search?.toLocaleString() ?? '—';
+    this.metricFastRun[slot].textContent = fastRun?.toLocaleString() ?? '—';
   }
 
   private showLogitsRow(row: HTMLElement, values: HTMLElement, text: string | null): void {
@@ -1313,6 +1357,8 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
   private setColumnMuted(muted: boolean): void {
     const els = [
       this.metricStepsB,
+      this.metricSearch.B,
+      this.metricFastRun.B,
       this.metricExploredB,
       this.metricBacktrackB,
       this.metricRatioB,
@@ -1326,8 +1372,11 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
   }
 
   private applyWinnerHighlights(mA: SolverMetrics | null, mB: SolverMetrics | null): void {
+    const legsA = mA && splitSteps(mA);
+    const legsB = mB && splitSteps(mB);
     const pairs: Array<[HTMLElement, HTMLElement, number, number, 'min' | 'max']> = [
       [this.metricStepsA, this.metricStepsB, mA?.stepsTaken ?? 0, mB?.stepsTaken ?? 0, 'min'],
+      [this.metricSearch.A, this.metricSearch.B, legsA?.search ?? 0, legsB?.search ?? 0, 'min'],
       [this.metricExploredA, this.metricExploredB, mA?.cellsExplored ?? 0, mB?.cellsExplored ?? 0, 'min'],
       [this.metricBacktrackA, this.metricBacktrackB, mA?.backtrackCount ?? 0, mB?.backtrackCount ?? 0, 'min'],
       [this.metricRatioA, this.metricRatioB, mA?.optimalPathRatio ?? 0, mB?.optimalPathRatio ?? 0, 'max'],
