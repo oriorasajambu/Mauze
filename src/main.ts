@@ -29,6 +29,7 @@ import { Camera } from './engine/camera';
 import { DEFAULT_SPEED_INDEX, Runner } from './engine/runner';
 import { MazeLayer } from './render/mazeLayer';
 import { type OverlayHoverCell, OverlayLayer } from './render/overlayLayer';
+import { Coachmarks, isBareUrlHash } from './ui/coachmarks';
 import { Controls } from './ui/controls';
 import {
   createDebugRunExport,
@@ -95,6 +96,7 @@ function bootstrap(): void {
     throw new Error('Missing #app mount container.');
   }
 
+  const arrivedWithBareHash = isBareUrlHash(window.location.hash);
   const initialUrlState = readUrlState();
   writeUrlState(initialUrlState);
 
@@ -104,6 +106,8 @@ function bootstrap(): void {
   let uploadedModelSeq = 0;
   let isLoadingSolvers = false;
   let solverLoadTicket = 0;
+  let coachmarks: Coachmarks | null = null;
+  let cancelPendingAutoStart = false;
 
   const camera = new Camera();
   const mazeLayer = new MazeLayer();
@@ -385,8 +389,29 @@ function bootstrap(): void {
       onZoomStep(factor) {
         camera.zoomStep(factor);
       },
+
+      onStartTour() {
+        cancelPendingAutoStart = true;
+        coachmarks?.start(0);
+      },
+
+      onContractModalOpen() {
+        cancelPendingAutoStart = true;
+        coachmarks?.close('skipped', { restoreFocus: false });
+      },
+
+      onFileDragStart() {
+        cancelPendingAutoStart = true;
+        coachmarks?.close('skipped', { restoreFocus: false });
+      },
     },
   );
+
+  coachmarks = new Coachmarks({
+    root: controls.rootElement,
+    restoreFocusTarget: controls.tourButton,
+    isBlocked: () => isLoadingSolvers,
+  });
 
   const mazeCtx = controls.mazeCanvas.getContext('2d');
   const overlayCtx = controls.overlayCanvas.getContext('2d');
@@ -412,6 +437,7 @@ function bootstrap(): void {
     solverLoadTicket++;
     isLoadingSolvers = false;
     controls.setSolverLoading(null);
+    coachmarks?.setSuspended(false);
   }
 
   /**
@@ -431,6 +457,7 @@ function bootstrap(): void {
     const ticket = solverLoadTicket;
     isLoadingSolvers = true;
     controls.setSolverLoading(waiting.map((plugin) => plugin.name).join(' and '));
+    coachmarks?.setSuspended(true);
 
     const results = await Promise.allSettled(waiting.map((plugin) => plugin.load()));
     if (ticket !== solverLoadTicket) return;
@@ -642,6 +669,19 @@ function bootstrap(): void {
 
   syncViewportSize(false);
   generateAndLoadMaze({ refitCamera: true, autoSolve: false });
+
+  if (arrivedWithBareHash && coachmarks.shouldAutoStart()) {
+    requestAnimationFrame(() => {
+      if (
+        !cancelPendingAutoStart &&
+        !isLoadingSolvers &&
+        coachmarks?.shouldAutoStart() &&
+        !coachmarks.isOpen()
+      ) {
+        coachmarks.start(0, { autoStarted: true });
+      }
+    });
+  }
 
   const resizeObserver = new ResizeObserver(() => {
     syncViewportSize(false);
