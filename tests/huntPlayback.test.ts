@@ -2,9 +2,14 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildSeededRoutes } from '../scripts/seededMaze';
+import { MAUZE_AI_V4, OPENING_DIM } from '../src/core/ai/contract';
+import { compileMauzeAiModel } from '../src/core/ai/inference';
+import { chooseByFloodFill } from '../src/core/ai/openingChoice';
+import { parseSafetensors, serializeSafetensors } from '../src/core/ai/safetensors';
 import type { MoveLeg } from '../src/core/events';
 import { MAZE_SIZE_PRESETS, computeBfsDistances, getAccessibleNeighbors } from '../src/core/maze';
-import { chooseByFloodFill, createHuntSolverPlugin } from '../src/core/solvers/huntSolver';
+import { createHuntSolverPlugin } from '../src/core/solvers/huntSolver';
+import { createSafetensorsSolverPlugin } from '../src/core/solvers/safetensorsSolver';
 import { type SolverRunOutput, solverRegistry } from '../src/core/solvers/registry';
 import { Runner, type RunnerCallbacks } from '../src/engine/runner';
 import { Controls, type ControlsCallbacks } from '../src/ui/controls';
@@ -23,6 +28,24 @@ const hunter = createHuntSolverPlugin({
 const input = buildSeededRoutes('hunt-playback-3', MAZE_SIZE_PRESETS.medium, 3);
 const hunt = hunter.solve(input);
 const astar = solverRegistry.get('astar').solve(input);
+/** The same kind of mouse with a model, whose score is simply the first input */
+const modelHunt = createSafetensorsSolverPlugin(
+  compileMauzeAiModel(
+    parseSafetensors(
+      serializeSafetensors(
+        [
+          {
+            name: 'score.weight',
+            shape: [1, OPENING_DIM],
+            data: Float32Array.from({ length: OPENING_DIM }, (_, i) => Number(i === 0)),
+          },
+        ],
+        { contract: MAUZE_AI_V4.version },
+      ),
+    ),
+  ),
+  { solverId: 'model' },
+).solve(input);
 
 function load(solverA: SolverRunOutput, solverB: SolverRunOutput | null = null, callbacks: RunnerCallbacks = {}): Runner {
   const runner = new Runner(callbacks);
@@ -168,6 +191,27 @@ describe('The stats of a mouse that explores first and then runs', () => {
     expect(text('fast-run-b')).toBe(number(run));
   });
 
+  it('say what its model chose from while it explores, and stay quiet on the way back', () => {
+    const runner = show(modelHunt, null);
+    const { trackA } = runner.getSnapshot();
+    const shown = new Set<string | null | undefined>();
+    const panel = () => document.querySelector('#mz-logits-val-a')?.textContent;
+    runner.stepForward();
+    while (trackA.leg === 'explore') {
+      runner.stepForward();
+      if (trackA.leg !== 'explore') break;
+      expect(isHidden('logits-panel')).toBe(false);
+      const { openings, score } = trackA.lastChoice!;
+      expect(panel()).toBe(openings === 1 ? 'Only one opening left' : `${openings} openings · lowest ${score!.toFixed(2)}`);
+      shown.add(panel());
+    }
+    expect(shown.size).toBeGreaterThan(10);
+    expect(document.querySelector('#mz-logits-title')?.textContent).toBe('AI Opening Scores');
+    expect(isHidden('logits-panel')).toBe(true);
+    runner.restart();
+    expect(trackA.lastChoice).toBeNull();
+  });
+
   it('are gone when no such mouse races', () => {
     const runner = show(hunt, null);
     expect(text('search-b')).toBe('—');
@@ -190,14 +234,14 @@ describe('An exported run of a mouse that explores first and then runs', () => {
     exitIndex: input.exit,
     shortestPathLength: input.shortestPathLength,
     routeLengths: input.routeLengths,
-    solverA: hunt,
+    solverA: modelHunt,
     solverB: astar,
   });
 
   it('comes back the same, legs included', () => {
     expect(exported.schemaVersion).toBe(3);
     const { solverA, solverB } = parseDebugRunJson(serializeDebugRun(exported));
-    expect(solverA).toEqual(hunt);
+    expect(solverA).toEqual(modelHunt);
     expect(solverB).toEqual(astar);
   });
 

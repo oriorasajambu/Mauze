@@ -12,8 +12,10 @@ import {
 } from '../maze';
 
 /**
- * What a Mauze AI model sees and answers. Every contract has the same layout. They differ only in how wide the
- * window around the mouse is, and in whether the app keeps a map for the mouse. The input is a flat Float32Array: 12 leading values, then a
+ * What a Mauze AI model sees and answers. With `mauze-ai-v4` it scores one opening at a time, for a mouse that explores
+ * first and then runs: `openingFeatures.ts` lists its inputs. The contracts before that pick the direction of the next
+ * step. They all have the layout below, and differ only in how wide the window around the mouse is, and in whether the
+ * app keeps a map for the mouse. The input is a flat Float32Array: 12 leading values, then a
  * [5, window, window] patch for 2D CNN models:
  *
  *   [0..4)   Local wall mask at current cell [N, E, S, W] (1.0 = wall present, 0.0 = open)
@@ -31,10 +33,14 @@ import {
 
 export const OBS_HEADER_DIM = 12 as const;
 export const OBS_PATCH_CHANNELS = 5 as const;
+export const ACTION_DIM = 4 as const;
+
+/** Length of the input for one opening. `describeOpenings` in `openingFeatures.ts` fills it. */
+export const OPENING_DIM = 22 as const;
 
 export interface ModelContract {
   readonly version: string;
-  /** Cells across the window, an odd number */
+  /** Cells across the window, an odd number. 1 for a mouse that sees only the walls of the cell it stands in */
   readonly windowSize: number;
   /** Cells in one plane of the window */
   readonly patchCells: number;
@@ -42,12 +48,16 @@ export interface ModelContract {
   readonly observationDim: number;
   /** The app remembers every cell the mouse has seen and keeps it out of proven dead ends */
   readonly usesMap: boolean;
+  /** The mouse explores until it has proven the shortest route, and runs it then. The model picks where to explore next */
+  readonly searchesFirst: boolean;
+  /** Length of the answer: a score for each direction, or a single one for the opening */
+  readonly answerDim: number;
 }
 
 function defineContract(version: string, windowSize: number, { usesMap = false } = {}): ModelContract {
   const patchCells = windowSize * windowSize;
   const observationDim = OBS_HEADER_DIM + OBS_PATCH_CHANNELS * patchCells;
-  return { version, windowSize, patchCells, observationDim, usesMap };
+  return { version, windowSize, patchCells, observationDim, usesMap, searchesFirst: false, answerDim: ACTION_DIM };
 }
 
 /** Frozen. A model file that names no contract follows this one. */
@@ -56,9 +66,19 @@ export const MAUZE_AI_V1 = defineContract('mauze-ai-v1', 7);
 export const MAUZE_AI_V2 = defineContract('mauze-ai-v2', 11);
 /** The inputs and outputs of `mauze-ai-v2`, played with a map */
 export const MAUZE_AI_V3 = defineContract('mauze-ai-v3', 11, { usesMap: true });
-export const MODEL_CONTRACTS: readonly ModelContract[] = [MAUZE_AI_V1, MAUZE_AI_V2, MAUZE_AI_V3];
+/** The contracts whose models see a window and pick the direction of every step */
+export const WINDOW_CONTRACTS: readonly ModelContract[] = [MAUZE_AI_V1, MAUZE_AI_V2, MAUZE_AI_V3];
+export const MAUZE_AI_V4: ModelContract = {
+  version: 'mauze-ai-v4',
+  windowSize: 1,
+  patchCells: 0,
+  observationDim: OPENING_DIM,
+  usesMap: false,
+  searchesFirst: true,
+  answerDim: 1,
+};
+export const MODEL_CONTRACTS: readonly ModelContract[] = [...WINDOW_CONTRACTS, MAUZE_AI_V4];
 
-export const ACTION_DIM = 4 as const;
 export const ACTION_DIRECTIONS: readonly [DirectionBit, DirectionBit, DirectionBit, DirectionBit] = [
   N,
   E,

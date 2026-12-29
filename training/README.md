@@ -112,6 +112,21 @@ interval over the mazes. If the interval includes zero, the mazes don't tell the
 It uses the `validation-` mazes unless you pass `--prefix`. **Keep `--prefix compare` for the final decision
 between finished models.** Tuning on those mazes would make them useless for it.
 
+### Train a mouse that explores first
+
+`mauze-ai-v4` is another game with its own training (`hunt.py`). The mazes come from the app's own code, so make them
+first. They have 1, 2 and 3 routes.
+
+```bash
+npm run mazes -- --prefix train-hunt --size small --count 6000        # and medium 4000, big 1000
+npm run mazes -- --prefix validation-hunt --size small --count 1000   # and medium 400, big 120, massive 30
+python training/hunt.py --name try                                    # writes training/runs/try.safetensors
+npm run compare -- flood-fill training/runs/try.safetensors --prefix validation-hunt --routes 2 --mazes 100
+```
+
+`flood-fill` stands for the same mouse without a network, the one to beat. The comparison counts the steps for exploring
+and walking back, because the fast run is always the shortest route.
+
 ### Ship a new model
 
 1. Take the next codename and write the model's file with it:
@@ -163,6 +178,11 @@ situations it really gets into, and every illegal choice it makes stays in the l
 already work out the exact cost of each move. `ppo.py` then lets a model find out what pays over a whole run. It
 gave Baryon 0.8 of its 1.8 points over Axion. [NOTES.md](NOTES.md) has the numbers.
 
+**The mouse that explores first learns by trying.** Nobody can say which opening is best, because that hangs on walls the
+mouse hasn't seen. So `hunt.py` stops games at a choice, sends the mouse through up to six of the openings, lets it
+finish the maze each time and counts the steps. The network learns to score the cheaper ones lower, on top of flood
+fill's own score. Then the better mouse plays the next round.
+
 **No favourite direction.** The weights are tied so that turning or mirroring a maze turns or mirrors
 the choice (`network.py`). The exported file is still a plain MLP.
 
@@ -180,5 +200,7 @@ come from mazes the model never saw.
 | `train.py` | The training loop and the `.safetensors` export |
 | `ppo.py`, `ppo_rollout.py` | The PPO stage, and the runs it learns from |
 | `trim.py` | Removes features that never switch on |
+| `hunt_env.py` | Python copy of the mouse that explores first, and of what its model sees |
+| `hunt.py` | The training loop for that mouse |
 | `test_*.py`, `fixtures/` | Proof that the Python copy matches the app |
 | `NOTES.md` | Settings, measurements and decisions on the way to Baryon and Cypher |

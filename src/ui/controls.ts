@@ -1,4 +1,4 @@
-import { MAUZE_AI_V1, MAUZE_AI_V2, MAUZE_AI_V3, MODEL_CONTRACTS } from '../core/ai/contract';
+import { MAUZE_AI_V1, MAUZE_AI_V2, MAUZE_AI_V3, MAUZE_AI_V4, MODEL_CONTRACTS, WINDOW_CONTRACTS } from '../core/ai/contract';
 import type { AiModelMetadata } from '../core/ai/inference';
 import type { MoveLeg } from '../core/events';
 import type { MazeGeneratorPlugin } from '../core/generators/registry';
@@ -187,6 +187,7 @@ export class Controls {
   private readonly metricTimeB: HTMLElement;
   private readonly metricOptimalLength: HTMLElement;
   private readonly logitsPanel: HTMLElement;
+  private readonly logitsTitle: HTMLElement;
   private readonly logitsRowA: HTMLElement;
   private readonly logitsValuesA: HTMLElement;
   private readonly logitsRowB: HTMLElement;
@@ -525,9 +526,7 @@ export class Controls {
 
             <!-- Live Per-Step AI Logits Readout [N, E, S, W] -->
             <div id="mz-logits-panel" class="hidden rounded-lg bg-slate-900/75 border border-slate-800 px-2.5 py-2 space-y-1">
-              <div class="text-[10px] font-semibold uppercase tracking-wider text-violet-300">
-                AI Action Logits [N, E, S, W]
-              </div>
+              <div id="mz-logits-title" class="text-[10px] font-semibold uppercase tracking-wider text-violet-300"></div>
               <div id="mz-logits-row-a" class="hidden items-center justify-between text-[11px] font-mono">
                 <span class="text-sky-300">Mouse A:</span>
                 <span id="mz-logits-val-a" class="text-slate-200"></span>
@@ -615,16 +614,22 @@ export class Controls {
               ${MAUZE_AI_V2.version}, and the app also keeps a map of every cell the mouse has seen.
               Name the one you trained for in the file's metadata. A file that names none is read as ${MAUZE_AI_V1.version}.
             </p>
+            <p class="text-slate-300">
+              <code class="font-mono text-violet-300">${MAUZE_AI_V4.version}</code> plays another game. The mouse sees only the walls of
+              the cell it stands in. It explores until the shortest route is proven, walks back to the start and runs that
+              route. The model picks where to explore next: it gets ${MAUZE_AI_V4.observationDim} numbers about one unexplored opening at a time
+              and answers with one score, and the mouse walks to the lowest. The README lists the ${MAUZE_AI_V4.observationDim} numbers.
+            </p>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div class="rounded-xl bg-slate-950/80 border border-slate-800 p-3 space-y-1.5">
-                <div class="font-semibold text-sky-300">Observation Input: <code class="font-mono">float32</code></div>
+                <div class="font-semibold text-sky-300">Observation Input, ${MAUZE_AI_V1.version} to ${MAUZE_AI_V3.version}: <code class="font-mono">float32</code></div>
                 <ul class="space-y-1 text-[11px] font-mono text-slate-300">
                   <li><span class="text-slate-500">[0..4)</span>   Local walls [N, E, S, W] (1=wall, 0=open)</li>
                   <li><span class="text-slate-500">[4..6)</span>   Exit vector [Δx/(W-1), Δy/(H-1)]</li>
                   <li><span class="text-slate-500">[6..8)</span>   Exit unit bearing [Δx/d, Δy/d]</li>
                   <li><span class="text-slate-500">[8..12)</span>  Reverse step mask [cameN,E,S,W]</li>
-                  ${MODEL_CONTRACTS
+                  ${WINDOW_CONTRACTS
                     .map(
                       ({ version, windowSize, observationDim }) =>
                         `<li><span class="text-slate-500">[12..${observationDim})</span> ${version}: ego patch <code class="text-violet-300">[5, ${windowSize}, ${windowSize}]</code></li>`,
@@ -635,7 +640,7 @@ export class Controls {
               </div>
 
               <div class="rounded-xl bg-slate-950/80 border border-slate-800 p-3 space-y-1.5">
-                <div class="font-semibold text-emerald-300">Action Output: <code class="font-mono">float32[4]</code></div>
+                <div class="font-semibold text-emerald-300">Action Output, ${MAUZE_AI_V1.version} to ${MAUZE_AI_V3.version}: <code class="font-mono">float32[4]</code></div>
                 <ul class="space-y-1 text-[11px] text-slate-300">
                   <li>4 raw logits mapped to <code class="font-mono text-emerald-200">[N, E, S, W]</code>.</li>
                   <li>Blocked walls are masked to <code class="font-mono">-Infinity</code> automatically.</li>
@@ -775,6 +780,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.metricOptimalLength = root.querySelector('#mz-optimal-len') as HTMLElement;
 
     this.logitsPanel = root.querySelector('#mz-logits-panel') as HTMLElement;
+    this.logitsTitle = root.querySelector('#mz-logits-title') as HTMLElement;
     this.logitsRowA = root.querySelector('#mz-logits-row-a') as HTMLElement;
     this.logitsValuesA = root.querySelector('#mz-logits-val-a') as HTMLElement;
     this.logitsRowB = root.querySelector('#mz-logits-row-b') as HTMLElement;
@@ -1331,6 +1337,8 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     const logitsA = this.formatLogits(trackA);
     const logitsB = trackB ? this.formatLogits(trackB) : null;
     this.logitsPanel.classList.toggle('hidden', !logitsA && !logitsB);
+    const isPickingDirections = [trackA, trackB].some((track) => track && !track.leg && this.formatLogits(track));
+    this.logitsTitle.textContent = isPickingDirections ? 'AI Action Logits [N, E, S, W]' : 'AI Opening Scores';
     this.showLogitsRow(this.logitsRowA, this.logitsValuesA, logitsA);
     this.showLogitsRow(this.logitsRowB, this.logitsValuesB, logitsB);
   }
@@ -1355,7 +1363,9 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
   }
 
   /** What the panel says about a mouse's last move, or null for a mouse without a model. */
-  private formatLogits({ lastLogits, onlyWayLeft }: MouseTrackState): string | null {
+  private formatLogits({ lastLogits, onlyWayLeft, lastChoice, modelMeta }: MouseTrackState): string | null {
+    if (lastChoice?.openings === 1 && modelMeta?.contractVersion) return 'Only one opening left';
+    if (lastChoice?.score !== undefined) return `${lastChoice.openings} openings · lowest ${lastChoice.score.toFixed(2)}`;
     if (onlyWayLeft) return 'Only one way left';
     if (!lastLogits) return null;
     const [n, e, s, w] = lastLogits.map((logit) => logit.toFixed(2));

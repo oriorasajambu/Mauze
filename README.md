@@ -75,8 +75,9 @@ See [how they score](training/RESULTS.md) against A\* and BFS, and [how they are
 ## Bring your own AI
 
 A model sees what is near the mouse and scores the four directions. The app blocks moves into walls and
-sends the mouse the best-scoring way that is left. There are three contracts. They differ only in how far the
-mouse sees and in whether the app keeps a map for it:
+sends the mouse the best-scoring way that is left. Three contracts work like that. They differ only in how far the
+mouse sees and in whether the app keeps a map for it. The fourth, [`mauze-ai-v4`](#explore-first-then-run), plays another
+game.
 
 | Contract | Window | Input values | Map |
 | --- | --- | --- | --- |
@@ -100,10 +101,46 @@ play with the map if its metadata names `mauze-ai-v3`.
 
 **Output:** 4 scores, in the order N, E, S, W.
 
-**File:**
+### Explore first, then run
+
+`mauze-ai-v4` plays by the rules of a Micromouse contest. The mouse sees only the walls of the cell it stands in, and it
+knows the size of the maze and where the exit is. It explores until it has proven which route is the shortest, walks
+back to the start and runs that route. The app does the proof, so a bad model costs steps but can't make the fast run
+longer.
+
+The model picks where to explore next. At each choice it gets **22 numbers** for one unexplored opening at a time and
+answers with **one score**. The mouse walks to the opening with the lowest score. With a single opening left, the model
+isn't asked.
+
+"Steps to the exit" here counts every wall the mouse hasn't seen as open. "Beyond" is the cell on the far side of the
+opening. Steps are divided by width + height unless a logarithm is named.
+
+| Index | Meaning |
+| --- | --- |
+| `0` | Steps from the mouse to beyond, through cells it has been in |
+| `1` | Steps from beyond to the exit |
+| `2` | Steps from the start to beyond, by the shortest way the mouse knows |
+| `3` | How much longer `0` + `1` is than for the best opening |
+| `4`, `5` | How much longer `0` is than for the nearest opening, and `1` than for the one closest to the exit |
+| `6`, `7` | 1 if beyond is one step away, and 1 if the opening is straight ahead |
+| `8`, `9` | `ln(steps from the mouse) / 5` and `ln(steps to the exit + 1) / 5` |
+| `10`, `11` | Rows plus columns to the exit, and how much longer `1` is than that |
+| `12` | Sides of beyond not known to be walls, out of 3 |
+| `13` | Share of cells visited among those at most 3 rows and 3 columns from beyond |
+| `14` | 1 once the mouse has found the exit |
+| `15` | How much shorter than the best known route one through here could be, or 0 before `14` is 1 |
+| `16` | 1 if the opening points straight at the exit, -1 if straight away from it |
+| `17` | `ln(steps since the mouse first stood at the opening + 1) / 8` |
+| `18` | Share of the maze that the exit could still be reached through, or 0 once `14` is 1 |
+| `19` | `ln(number of openings) / 5` |
+| `20` | `ln(side of the maze / 15) / 2`, with `sqrt(width × height)` as the side |
+| `21` | `ln(steps that 0 + 1 is longer than for the best opening + 1) / 5` |
+
+### The file
 
 - Linear layers, with optional Conv2d layers before them that read the window. After those, the first
-  Linear layer takes the flattened result, with or without the first 12 inputs in front.
+  Linear layer takes the flattened result, with or without the first 12 inputs in front. `mauze-ai-v4` has no window, so
+  it takes Linear layers only.
 - Weights named `<layer>.weight` and `<layer>.bias`, as in PyTorch.
 - `F32`, `F16`, `BF16` or `I8` weights.
 - Optional metadata: `contract` (`mauze-ai-v1` if left out) and `activation` (`relu`, `gelu`, `tanh`, `silu`
@@ -111,7 +148,7 @@ play with the map if its metadata names `mauze-ai-v3`.
 
 A file that does not fit gets an error that says which tensor is wrong and for which contract. A run stops if
 the mouse keeps circling without finding anything new, or after four steps per cell (at least 300, at most
-25,000).
+25,000). A `mauze-ai-v4` run needs no such limit, because every trip ends in a cell the mouse has never been in.
 
 The **AI Contract** button in the app has a PyTorch export example and a demo model to download.
 

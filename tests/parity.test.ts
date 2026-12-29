@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { HUNT_FIXTURE_FILE, buildHuntFixture } from '../scripts/huntFixture';
 import { PARITY_FIXTURE_FILE, buildParityFixture } from '../scripts/parityFixture';
 
-it('keeps the training fixtures in step with the engine (run `npm run fixtures` after a change)', () => {
-  const recorded = JSON.parse(readFileSync(PARITY_FIXTURE_FILE, 'utf8'));
-  expect(JSON.parse(JSON.stringify(buildParityFixture()))).toEqual(recorded);
+it.each([
+  [PARITY_FIXTURE_FILE, buildParityFixture],
+  [HUNT_FIXTURE_FILE, buildHuntFixture],
+])('keeps %s in step with the engine (run `npm run fixtures` after a change)', (file, build) => {
+  const recorded = JSON.parse(readFileSync(file, 'utf8'));
+  expect(JSON.parse(JSON.stringify(build()))).toEqual(recorded);
 });

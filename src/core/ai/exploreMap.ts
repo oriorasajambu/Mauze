@@ -24,8 +24,12 @@ export interface Opening {
   stepsFromStart: number;
   /** Steps from `beyond` to the exit if every wall the mouse has not seen were open */
   hopefulStepsToExit: number;
+  /** How much shorter than the best known route one through here could be. 0 until the mouse has found the exit */
+  possibleSaving: number;
 }
 
+/** `visitedShareNear` looks at the cells at most this many rows and columns away. */
+const NEARBY_RADIUS = 3;
 const NOT_REACHED = -1;
 const NO_KNOWN_WAY = 0x3fffffff;
 
@@ -41,6 +45,9 @@ const NO_KNOWN_WAY = 0x3fffffff;
  */
 export class ExploreMap {
   private readonly visited: Uint8Array;
+  /** The step on which the mouse first stood in a cell */
+  private readonly enteredAt: Int32Array;
+  private readonly visitedNearby: Uint8Array;
   /** The walls the mouse knows of, on both sides of each. A wall nobody has seen counts as open. */
   private readonly knownWalls: Uint8Array;
   /** To the neighbour behind each wall bit: 1 << 0 is north, then east, south and west */
@@ -54,6 +61,7 @@ export class ExploreMap {
 
   /** 1 for every unvisited cell that the exit could be reached through without crossing a visited one */
   private readonly inExitArea: Uint8Array;
+  private exitAreaCells: number;
 
   private openings: Opening[] = [];
   private readonly openingsAt: Uint8Array;
@@ -71,10 +79,12 @@ export class ExploreMap {
   constructor(
     private readonly maze: MazeGrid,
     private readonly start: number,
-    private readonly exit: number,
+    readonly exit: number,
   ) {
     const totalCells = maze.width * maze.height;
     this.visited = new Uint8Array(totalCells);
+    this.enteredAt = new Int32Array(totalCells);
+    this.visitedNearby = new Uint8Array(totalCells);
     this.knownWalls = new Uint8Array(totalCells);
     for (let cell = 0; cell < totalCells; cell++) {
       for (const dir of DIRECTIONS) {
@@ -86,6 +96,7 @@ export class ExploreMap {
     this.knownFromStart[start] = 0;
     this.hopefulToExit = new HopefulDistances(this.knownWalls, maze.width, exit);
     this.inExitArea = new Uint8Array(totalCells).fill(1);
+    this.exitAreaCells = totalCells;
     this.openingsAt = new Uint8Array(totalCells);
     this.isUsedUp = new Uint8Array(totalCells);
     this.wayBack = new Int32Array(totalCells).fill(-1);
@@ -97,20 +108,68 @@ export class ExploreMap {
     return this.visited[this.exit] === 1;
   }
 
-  /** The mouse stands in `cell` and sees its walls. Entering a cell again changes nothing. */
-  enter(cell: number): void {
+  get width(): number {
+    return this.maze.width;
+  }
+
+  get height(): number {
+    return this.maze.height;
+  }
+
+  /** The share of the maze that the exit could still be reached through, or 0 once it is found */
+  get exitAreaShare(): number {
+    return this.exitAreaCells / this.visited.length;
+  }
+
+  /** The step on which the mouse first stood in a cell it has been in */
+  stepEntered(cell: number): number {
+    return this.enteredAt[cell];
+  }
+
+  /** How many of the four sides of `cell` are not known to be walls */
+  openSides(cell: number): number {
+    const walls = this.knownWalls[cell];
+    return DIRECTIONS.filter((dir) => (walls & dir) === 0).length;
+  }
+
+  /** The share of cells the mouse has been in, out of those at most 3 rows and 3 columns away from `cell` */
+  visitedShareNear(cell: number): number {
+    const { left, right, top, bottom } = this.nearby(cell);
+    return this.visitedNearby[cell] / ((right - left + 1) * (bottom - top + 1));
+  }
+
+  /** The mouse stands in `cell` after `step` steps and sees its walls. Entering a cell again changes nothing. */
+  enter(cell: number, step: number): void {
     if (this.visited[cell]) return;
     this.visited[cell] = 1;
+    this.enteredAt[cell] = step;
+    const { left, right, top, bottom } = this.nearby(cell);
+    for (let y = top; y <= bottom; y++) {
+      for (let x = left; x <= right; x++) this.visitedNearby[y * this.maze.width + x]++;
+    }
+
     this.learnWalls(cell);
     this.shortenKnownWays(cell);
-    if (this.exitFound) this.hopefulFromStart ??= new HopefulDistances(this.knownWalls, this.maze.width, this.start);
-    else this.updateExitArea(cell);
+    if (this.exitFound) {
+      this.hopefulFromStart ??= new HopefulDistances(this.knownWalls, this.maze.width, this.start);
+      this.exitAreaCells = 0;
+    } else {
+      this.updateExitArea(cell);
+    }
 
     for (const dir of DIRECTIONS) {
       if ((this.knownWalls[cell] & dir) !== 0) continue;
       const beyond = neighborIndex(this.maze, cell, dir);
       if (this.visited[beyond]) continue;
-      this.openings.push({ cell, dir, beyond, stepsFromMouse: 0, stepsFromStart: 0, hopefulStepsToExit: 0 });
+      this.openings.push({
+        cell,
+        dir,
+        beyond,
+        stepsFromMouse: 0,
+        stepsFromStart: 0,
+        hopefulStepsToExit: 0,
+        possibleSaving: 0,
+      });
       this.openingsAt[cell]++;
     }
     this.keepOpenings(({ beyond }) => beyond !== cell);
@@ -141,6 +200,10 @@ export class ExploreMap {
       opening.stepsFromMouse = this.fromMouse[opening.cell] + 1;
       opening.stepsFromStart = this.knownFromStart[opening.cell] + 1;
       opening.hopefulStepsToExit = toExit[opening.beyond];
+      if (this.hopefulFromStart) {
+        const hopefulRoute = this.hopefulFromStart.steps[opening.beyond] + toExit[opening.beyond];
+        opening.possibleSaving = this.knownFromStart[this.exit] - hopefulRoute;
+      }
     }
     return worthTrying;
   }
@@ -162,6 +225,18 @@ export class ExploreMap {
   knownPathToStart(cell: number): number[] {
     const { visited } = this;
     return this.descend(cell, this.knownFromStart, (from, next) => visited[from] === 1 || visited[next] === 1);
+  }
+
+  private nearby(cell: number): { left: number; right: number; top: number; bottom: number } {
+    const { width, height } = this.maze;
+    const x = cell % width;
+    const y = (cell - x) / width;
+    return {
+      left: Math.max(0, x - NEARBY_RADIUS),
+      right: Math.min(width - 1, x + NEARBY_RADIUS),
+      top: Math.max(0, y - NEARBY_RADIUS),
+      bottom: Math.min(height - 1, y + NEARBY_RADIUS),
+    };
   }
 
   private learnWalls(cell: number): void {
@@ -208,6 +283,7 @@ export class ExploreMap {
     const { inExitArea, knownWalls, visited, queue, offsets, exit } = this;
     if (!inExitArea[cell]) return;
     inExitArea[cell] = 0;
+    this.exitAreaCells--;
     if (!this.mayCutExitArea(cell)) return;
 
     inExitArea.fill(0);
@@ -224,6 +300,7 @@ export class ExploreMap {
         queue[tail++] = next;
       }
     }
+    this.exitAreaCells = tail;
   }
 
   /** Whether the neighbours of `cell` in the area around the exit are not all joined by way of its corners. */

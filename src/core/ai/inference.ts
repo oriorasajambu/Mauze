@@ -1,5 +1,4 @@
 import {
-  ACTION_DIM,
   MAUZE_AI_V1,
   MODEL_CONTRACTS,
   type ModelContract,
@@ -34,7 +33,10 @@ export interface AiModelMetadata {
 export interface CompiledMauzeModel {
   readonly metadata: AiModelMetadata;
   readonly contract: ModelContract;
-  /** Run a forward pass on an observation of `contract` and return raw [N, E, S, W] logits (length 4). */
+  /**
+   * Run a forward pass on an observation of `contract` and return its `answerDim` raw values: the [N, E, S, W] logits,
+   * or the score of an opening.
+   */
   forward(obs: Float32Array, outLogits?: Float32Array): Float32Array;
 }
 
@@ -299,8 +301,12 @@ function findContract({ metadata, filename }: ParsedSafetensorsFile): ModelContr
  */
 export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauzeModel {
   const contract = findContract(parsed);
-  const { observationDim, windowSize } = contract;
+  const { observationDim, windowSize, answerDim } = contract;
   const patchShape = `[${OBS_PATCH_CHANNELS}, ${windowSize}, ${windowSize}]`;
+  const inputLayout = contract.searchesFirst
+    ? 'the numbers that describe one opening'
+    : `${OBS_HEADER_DIM} ego header + ${patchShape} local patch`;
+  const answer = contract.searchesFirst ? 'a single score for the opening' : `${answerDim} logits mapped to [N, E, S, W]`;
   const contractError = (message: string) => new ModelContractError(`${message} Contract: ${contract.version}.`);
 
   const activation = parseActivation(parsed.metadata.activation);
@@ -363,7 +369,7 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
 
   if (orderedPrefixes.length === 0) {
     throw contractError(
-      `No policy weight tensors found in "${parsed.filename}". Expected Linear ([out, ${observationDim}] -> ... -> [${ACTION_DIM}, hidden]) or Conv2d+Linear weights.`,
+      `No policy weight tensors found in "${parsed.filename}". Expected Linear ([out, ${observationDim}] -> ... -> [${answerDim}, hidden])${contract.searchesFirst ? '' : ' or Conv2d+Linear'} weights.`,
     );
   }
 
@@ -393,7 +399,7 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
 
   if (rawLinearPrefixes.length === 0) {
     throw contractError(
-      `Model "${parsed.filename}" has Conv2d tensors but no Linear policy head outputting ${ACTION_DIM} action logits.`,
+      `Model "${parsed.filename}" has Conv2d tensors but no Linear policy head outputting ${answer}.`,
     );
   }
 
@@ -401,6 +407,9 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
   const convLayers: Conv2dLayerSpec[] = [];
   let cnnConcatHeader = true;
 
+  if (rawConvPrefixes.length > 0 && contract.searchesFirst) {
+    throw contractError(`Conv2d tensor "${weightMap.get(rawConvPrefixes[0])!.name}" has no window to read. Use Linear layers only.`);
+  }
   if (rawConvPrefixes.length > 0) {
     const firstLinearW = weightMap.get(rawLinearPrefixes[0])!;
     const targetFirstLinearIn = firstLinearW.shape[1];
@@ -522,7 +531,7 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
           ? ` It would fit ${fitting.join(' or ')}: name the contract it was made for in the file's metadata.`
           : '';
       throw contractError(
-        `Input layer "${wt.name}" expects ${inFeatures} features (shape [${wt.shape.join(', ')}]), but ${contract.version} provides ${observationDim} observation features (${OBS_HEADER_DIM} ego header + ${patchShape} local patch).${hint}`,
+        `Input layer "${wt.name}" expects ${inFeatures} features (shape [${wt.shape.join(', ')}]), but ${contract.version} provides ${observationDim} observation features (${inputLayout}).${hint}`,
       );
     }
 
@@ -569,9 +578,9 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
   }
 
   const finalLayer = linearLayers[linearLayers.length - 1];
-  if (finalLayer.outFeatures !== ACTION_DIM) {
+  if (finalLayer.outFeatures !== answerDim) {
     throw contractError(
-      `Action head "${finalLayer.name}.weight" outputs ${finalLayer.outFeatures} values (shape [${finalLayer.outFeatures}, ${finalLayer.inFeatures}]), expected ${ACTION_DIM} logits mapped to [N, E, S, W].`,
+      `Action head "${finalLayer.name}.weight" outputs ${finalLayer.outFeatures} values (shape [${finalLayer.outFeatures}, ${finalLayer.inFeatures}]), expected ${answer}.`,
     );
   }
 
@@ -660,7 +669,7 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
       let currVec = mlpInput;
       for (let i = 0; i < linearLayers.length; i++) {
         const isLast = i === linearLayers.length - 1;
-        const buf = isLast && outLogits && outLogits.length === ACTION_DIM ? outBufOrCreate(outLogits) : linearBuffers[i];
+        const buf = isLast && outLogits && outLogits.length === answerDim ? outBufOrCreate(outLogits) : linearBuffers[i];
         executeLinear(currVec, linearLayers[i], buf);
         if (!isLast) {
           applyActivationInPlace(buf, activation);
