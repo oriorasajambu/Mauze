@@ -1,10 +1,10 @@
 /**
- * Races the built-in model against A* and BFS on mazes it was never trained on, using the same code
+ * Races the built-in models against A* and BFS on mazes it was never trained on, using the same code
  * the app runs, and writes the table in `training/RESULTS.md`.
  *
  *   npm run benchmark                 # the full run
  *   npm run benchmark -- --mazes 20   # a quick look, nothing written
- *   npm run benchmark -- --model try.safetensors   # score another file, nothing written
+ *   npm run benchmark -- --model try.safetensors   # score another file instead, nothing written
  */
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
@@ -12,11 +12,7 @@ import { compileMauzeAiModel } from '../src/core/ai/inference';
 import { parseSafetensors } from '../src/core/ai/safetensors';
 import { buildSampleSafetensorsBytes } from '../src/core/ai/sampleModel';
 import { MAZE_SIZE_PRESETS } from '../src/core/maze';
-import {
-  BUILT_IN_MODEL_CODENAME,
-  BUILT_IN_MODEL_FILENAME,
-  createBuiltInSolver,
-} from '../src/core/solvers/builtInSolver';
+import { BUILT_IN_MODELS } from '../src/core/solvers/builtInSolver';
 import { type MazeSolverPlugin, type SolverRunOutput, solverRegistry } from '../src/core/solvers/registry';
 import { createSafetensorsSolverPlugin } from '../src/core/solvers/safetensorsSolver';
 import { mean } from './comparison';
@@ -33,19 +29,18 @@ if (!Number.isInteger(mazeCount) || mazeCount < 1) {
   throw new Error('--mazes needs a whole number above zero.');
 }
 
-const modelBytes = await readFile(options.model ?? `public/models/${BUILT_IN_MODEL_FILENAME}`);
-const mauzeAi = createBuiltInSolver(async () => modelBytes);
-await mauzeAi.load();
+function modelContender(label: string, bytes: Uint8Array): { label: string; plugin: MazeSolverPlugin } {
+  const model = compileMauzeAiModel(parseSafetensors(bytes, label));
+  return { label, plugin: createSafetensorsSolverPlugin(model, { solverId: label }) };
+}
 
-const contenders: Array<{ label: string; plugin: MazeSolverPlugin }> = [
-  { label: options.model ?? `Mauze AI (${BUILT_IN_MODEL_CODENAME})`, plugin: mauzeAi },
-  {
-    label: 'v2 demo model',
-    plugin: createSafetensorsSolverPlugin(
-      compileMauzeAiModel(parseSafetensors(buildSampleSafetensorsBytes(), 'demo.safetensors')),
-      { solverId: 'demo' },
-    ),
-  },
+const models = options.model
+  ? [{ name: options.model, path: options.model }]
+  : BUILT_IN_MODELS.map(({ name, filename }) => ({ name, path: `public/models/${filename}` }));
+
+const contenders = [
+  ...(await Promise.all(models.map(async ({ name, path }) => modelContender(name, await readFile(path))))),
+  modelContender('Demo model', buildSampleSafetensorsBytes()),
   { label: 'A*', plugin: solverRegistry.get('astar') },
   { label: 'BFS', plugin: solverRegistry.get('bfs') },
 ];
@@ -100,14 +95,16 @@ for (const preset of Object.values(MAZE_SIZE_PRESETS)) {
 }
 
 if (options.mazes === undefined && options.model === undefined) {
-  const intro = `# ${BUILT_IN_MODEL_CODENAME} results
+  const intro = `# Mauze AI results
 
 Written by \`npm run benchmark\`. No maze here was used in training.
 
 **Reading the numbers:** the mice do not play the same game. A* and BFS read the whole maze and jump
-from one branch to another for a single counted step, and their final route is always the shortest one. An AI mouse sees a 7×7 window and walks every step, dead ends and the way back out
-included. So "optimal ratio" compares each mouse's effort with the shortest route, not the route it
-ends up drawing. An unsolved maze counts as a ratio of 0. Solve time depends on the machine.
+from one branch to another for a single counted step, and their final route is always the shortest one.
+An AI mouse sees only the cells around it, 7×7 for Axion and the demo model and 11×11 for Baryon. It walks
+every step, dead ends and the way back out included. So "optimal ratio" compares each mouse's effort with
+the shortest route, not the route it ends up drawing. An unsolved maze counts as a ratio of 0. Solve time
+depends on the machine.
 `;
   await writeFile(RESULTS_FILE, `${intro}\n${sections.join('\n\n')}\n`);
   console.log(`Wrote ${RESULTS_FILE}`);

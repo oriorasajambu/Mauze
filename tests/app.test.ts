@@ -4,17 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { E, carveWall, createMazeGrid } from '../src/core/maze';
 import { createRng } from '../src/core/rng';
 import { bfsSolver } from '../src/core/solvers/bfs';
-import {
-  BUILT_IN_MODEL_CODENAME,
-  BUILT_IN_MODEL_FILENAME,
-  BUILT_IN_SOLVER_ID,
-} from '../src/core/solvers/builtInSolver';
+import { BUILT_IN_MODELS } from '../src/core/solvers/builtInSolver';
 import { createDebugRunExport, serializeDebugRun } from '../src/ui/exportRun';
 
-const modelBytes = readFileSync(`public/models/${BUILT_IN_MODEL_FILENAME}`);
-const modelBuffer = modelBytes.buffer.slice(
-  modelBytes.byteOffset,
-  modelBytes.byteOffset + modelBytes.byteLength,
+const [AXION, BARYON] = BUILT_IN_MODELS;
+const modelUrl = (filename: string) => `${import.meta.env.BASE_URL}models/${filename}`;
+const modelBuffers = new Map(
+  BUILT_IN_MODELS.map(({ filename }) => [modelUrl(filename), new Uint8Array(readFileSync(`public/models/${filename}`)).buffer]),
 );
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector(selector) as T;
@@ -61,13 +57,16 @@ async function openApp(hash: string) {
     return new Promise((resolve, reject) => {
       requests.push({
         url,
-        succeed: () => resolve({ ok: true, arrayBuffer: async () => modelBuffer }),
+        succeed: () => resolve({ ok: true, arrayBuffer: async () => modelBuffers.get(url) }),
         fail: () => reject(new Error('Network down.')),
       });
     });
   });
   window.location.hash = hash;
   document.body.innerHTML = '<div id="app"></div>';
+  // The app from the test before still listens to the address bar. Let it react, then forget what it asked for.
+  await new Promise((resolve) => setTimeout(resolve));
+  requests.length = 0;
   vi.resetModules();
   await import('../src/main');
   return requests;
@@ -90,11 +89,11 @@ describe('Picking Mauze AI in the app', () => {
     const requests = await openApp('#seed=ui&size=small&solverA=astar&solverB=bfs');
     expect(requests).toHaveLength(0);
 
-    pick('#mz-solver-a', BUILT_IN_SOLVER_ID);
+    pick('#mz-solver-a', AXION.solverId);
     expect(requests).toHaveLength(1);
-    expect(requests[0].url).toBe(`${import.meta.env.BASE_URL}models/${BUILT_IN_MODEL_FILENAME}`);
+    expect(requests[0].url).toBe(modelUrl(AXION.filename));
     expect(loadingRow().classList.contains('hidden')).toBe(false);
-    expect(loadingRow().textContent).toContain(`Loading Mauze AI (${BUILT_IN_MODEL_CODENAME})`);
+    expect(loadingRow().textContent).toContain('Loading Mauze AI (Axion)…');
     expect($<HTMLButtonElement>('#mz-release-btn').disabled).toBe(true);
 
     requests[0].succeed();
@@ -105,11 +104,32 @@ describe('Picking Mauze AI in the app', () => {
 
     // A new maze and the other mouse reuse the loaded model.
     $('#mz-new-maze').click();
-    pick('#mz-solver-b', BUILT_IN_SOLVER_ID);
+    pick('#mz-solver-b', AXION.solverId);
     $('#mz-skip-end').click();
     expect(statusA()).toBe('Solved');
     expect($('#mz-m-status-b').textContent).toBe('Solved');
     expect(requests).toHaveLength(1);
+  });
+
+  it('downloads each model on its own and names both mice', async () => {
+    const requests = await openApp('#seed=both&size=small&solverA=mauze-ai&solverB=mauze-ai-baryon');
+    expect(requests.map(({ url }) => url)).toEqual([modelUrl(AXION.filename), modelUrl(BARYON.filename)]);
+    expect(loadingRow().textContent).toContain('Loading Mauze AI (Axion) and Mauze AI (Baryon)…');
+
+    for (const request of requests) request.succeed();
+    await vi.waitFor(() => expect(loadingRow().classList.contains('hidden')).toBe(true));
+    $('#mz-skip-end').click();
+    expect([statusA(), $('#mz-m-status-b').textContent]).toEqual(['Solved', 'Solved']);
+    expect([$('#mz-col-a').textContent, $('#mz-col-b').textContent]).toEqual(['Axion', 'Baryon']);
+  });
+
+  it('keeps the model that arrived when the other download fails', async () => {
+    const requests = await openApp('#seed=half&size=small&solverA=mauze-ai&solverB=mauze-ai-baryon');
+    requests[0].succeed();
+    requests[1].fail();
+    await vi.waitFor(() => expect($('#mz-toast').textContent).toBe('Network down. Pick it again to retry.'));
+    expect($<HTMLSelectElement>('#mz-solver-a').value).toBe(AXION.solverId);
+    expect($<HTMLSelectElement>('#mz-solver-b').value).toBe('bfs');
   });
 
   it('opens a shared link that names it and keeps the link intact', async () => {
@@ -159,7 +179,7 @@ describe('Picking Mauze AI in the app', () => {
     expect($<HTMLSelectElement>('#mz-solver-a').value).toBe('astar');
     expect(loadingRow().classList.contains('hidden')).toBe(true);
 
-    pick('#mz-solver-a', BUILT_IN_SOLVER_ID);
+    pick('#mz-solver-a', AXION.solverId);
     expect(requests).toHaveLength(2);
     requests[1].succeed();
     await vi.waitFor(() => expect(loadingRow().classList.contains('hidden')).toBe(true));

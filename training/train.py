@@ -1,7 +1,7 @@
 """Train a Mauze AI model and write it as a .safetensors file.
 
-    python training/train.py                  # the full recipe, writes public/models/
-    python training/train.py --rounds 60 --out training/runs/try.safetensors
+    python training/train.py --out training/runs/full.safetensors                # the full recipe
+    python training/train.py --rounds 60 --out training/runs/try.safetensors     # a quick try
     python training/train.py --rounds 60 --out training/runs/try.safetensors --resume
 
 Each round builds fresh mazes, lets the current network walk them, and labels every state it reached
@@ -38,9 +38,6 @@ from torch.nn import functional as F
 from mauze_env import CONTRACTS, LAYERS, SIZES, WINDOW, make_maze
 from network import SymmetricPolicy
 from rollout import SOLVED, collect, play
-
-CODENAME = "Axion"  # the next model takes the next name in training/README.md
-DEFAULT_OUT = Path(__file__).parent.parent / "public" / "models" / f"mauze-ai-{CODENAME.lower()}.safetensors"
 
 FEATURES = (64, 16)  # shared features per hidden layer; each becomes 8 units, one per orientation
 MAZES_PER_ROUND = {"small": 600, "medium": 200, "big": 60, "massive": 16}
@@ -149,7 +146,7 @@ def overall(scores) -> float:
     return float(np.mean([ratio for _, ratio in scores.values()]))  # sizes count equally
 
 
-def save_model(network, path: Path, half: bool) -> None:
+def save_model(network, path: Path, half: bool, codename: str = "trial") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     state = {}
     with torch.no_grad():
@@ -158,7 +155,6 @@ def save_model(network, path: Path, half: bool) -> None:
             state[f"layers.{2 * i}.bias"] = bias.contiguous()
     if half:
         state = {name: tensor.half() for name, tensor in state.items()}
-    codename = CODENAME if path == DEFAULT_OUT else "trial"
     metadata = {
         "contract": CONTRACTS.get(network.window, f"trial-{network.window}x{network.window}"),
         "activation": "relu",
@@ -190,7 +186,7 @@ def main() -> None:
     parser.add_argument("--window", type=int, default=WINDOW, help="cells across the mouse's view, an odd number")
     parser.add_argument("--features", type=int, nargs=2, default=FEATURES, help="shared features per hidden layer")
     parser.add_argument("--half", action="store_true", help="write the model in half precision")
-    parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--start", type=Path, help="continue from this finished model instead of from scratch")
     parser.add_argument("--learning-rate", type=float, default=LEARNING_RATE, help="in the first round")
     parser.add_argument("--warmup", type=int, default=0, help="learning steps over which the rate climbs from zero")

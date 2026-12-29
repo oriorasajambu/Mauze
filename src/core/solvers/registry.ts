@@ -6,7 +6,7 @@ import {
   astarSolver,
 } from './astar';
 import { bfsSolver } from './bfs';
-import { createBuiltInSolver } from './builtInSolver';
+import { BUILT_IN_MODELS, createBuiltInSolver } from './builtInSolver';
 
 export type { MazeSolverPlugin, SolverMetrics, SolverRunInput, SolverRunOutput };
 
@@ -66,4 +66,4 @@ class SolverRegistry {
 export const solverRegistry = new SolverRegistry();
 solverRegistry.register(astarSolver);
 solverRegistry.register(bfsSolver);
-solverRegistry.register(createBuiltInSolver());
+for (const model of BUILT_IN_MODELS) solverRegistry.register(createBuiltInSolver(model));

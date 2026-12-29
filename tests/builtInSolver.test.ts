@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { parseSafetensors } from '../src/core/ai/safetensors';
 import { generatorRegistry } from '../src/core/generators/registry';
 import { MAZE_SIZE_PRESETS, pickFarthestDeadEndExit, pickRandomStart } from '../src/core/maze';
 import { createRng } from '../src/core/rng';
 import {
-  BUILT_IN_MODEL_FILENAME,
-  BUILT_IN_SOLVER_ID,
+  BUILT_IN_MODELS,
   createBuiltInSolver,
   isLazySolver,
 } from '../src/core/solvers/builtInSolver';
@@ -13,7 +13,9 @@ import { solverRegistry } from '../src/core/solvers/registry';
 import { createDebugRunExport, parseDebugRunJson, serializeDebugRun } from '../src/ui/exportRun';
 import { parseHashString, serializeHashState } from '../src/ui/urlState';
 
-const modelBytes = readFileSync(`public/models/${BUILT_IN_MODEL_FILENAME}`);
+const [AXION] = BUILT_IN_MODELS;
+const readModel = (filename: string) => readFileSync(`public/models/${filename}`);
+const modelBytes = readModel(AXION.filename);
 
 function buildMaze(seed: string, size: keyof typeof MAZE_SIZE_PRESETS) {
   const { width, height } = MAZE_SIZE_PRESETS[size];
@@ -26,16 +28,19 @@ function buildMaze(seed: string, size: keyof typeof MAZE_SIZE_PRESETS) {
 
 describe('Built-in Mauze AI', () => {
   it('is offered beside A* and BFS and survives a shared link', () => {
-    expect(solverRegistry.list().map((solver) => solver.id)).toEqual(['astar', 'bfs', BUILT_IN_SOLVER_ID]);
+    expect(solverRegistry.list().map(({ id, name }) => [id, name]).slice(2)).toEqual([
+      ['mauze-ai', 'Mauze AI (Axion)'], // links from before Baryon say `mauze-ai` and mean Axion
+      ['mauze-ai-baryon', 'Mauze AI (Baryon)'],
+    ]);
 
-    const state = parseHashString('#seed=abc&size=big&gen=recursive-dfs&solverA=mauze-ai&solverB=bfs');
-    expect(state.solverA).toBe(BUILT_IN_SOLVER_ID);
+    const state = parseHashString('#seed=abc&size=big&gen=recursive-dfs&solverA=mauze-ai&solverB=mauze-ai-baryon');
+    expect([state.solverA, state.solverB]).toEqual(['mauze-ai', 'mauze-ai-baryon']);
     expect(parseHashString(serializeHashState(state))).toEqual(state);
   });
 
   it('downloads its model once, on first use', async () => {
     const fetchModel = vi.fn(async () => modelBytes);
-    const solver = createBuiltInSolver(fetchModel);
+    const solver = createBuiltInSolver(AXION, fetchModel);
 
     expect(isLazySolver(solver)).toBe(true);
     expect(solver.isReady).toBe(false);
@@ -51,7 +56,7 @@ describe('Built-in Mauze AI', () => {
   it('can be retried after a failed download', async () => {
     const fetchModel = vi.fn(async () => modelBytes);
     fetchModel.mockRejectedValueOnce(new Error('offline'));
-    const solver = createBuiltInSolver(fetchModel);
+    const solver = createBuiltInSolver(AXION, fetchModel);
 
     await expect(solver.load()).rejects.toThrow('offline');
     expect(solver.isReady).toBe(false);
@@ -59,9 +64,11 @@ describe('Built-in Mauze AI', () => {
     expect(solver.isReady).toBe(true);
   });
 
-  it('stays under the 2 MB target and solves every size, and its run survives a JSON round trip', async () => {
-    expect(modelBytes.byteLength).toBeLessThan(2 * 1024 * 1024);
-    const solver = createBuiltInSolver(async () => modelBytes);
+  it.each(BUILT_IN_MODELS)('$codename is under 2 MB, solves every size, and its run survives JSON', async (model) => {
+    const bytes = readModel(model.filename);
+    expect(bytes.byteLength).toBeLessThan(2 * 1024 * 1024);
+    expect(parseSafetensors(bytes, model.filename).metadata.codename).toBe(model.codename);
+    const solver = createBuiltInSolver(model, async () => bytes);
     await solver.load();
 
     for (const size of Object.keys(MAZE_SIZE_PRESETS) as Array<keyof typeof MAZE_SIZE_PRESETS>) {
@@ -83,10 +90,10 @@ describe('Built-in Mauze AI', () => {
         solverB: null,
       });
       const restored = parseDebugRunJson(serializeDebugRun(bundle));
-      expect(restored.solverA.solverId).toBe(BUILT_IN_SOLVER_ID);
+      expect(restored.solverA.solverId).toBe(model.solverId);
       expect(restored.solverA.metrics).toEqual(run.metrics);
       expect(restored.solverA.events).toEqual(run.events);
-      expect(restored.solverA.modelMeta?.filename).toBe(BUILT_IN_MODEL_FILENAME);
+      expect(restored.solverA.modelMeta?.filename).toBe(model.filename);
     }
-  });
+  }, 20_000);
 });

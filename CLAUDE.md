@@ -11,7 +11,7 @@ npm run dev
 npm test                               # vitest run
 npx vitest run tests/core.test.ts      # one file
 npm run build                          # tsc --noEmit, then vite build; the only type check there is
-npm run benchmark -- --mazes 20        # quick score of the built-in model; without the flag it rewrites RESULTS.md
+npm run benchmark -- --mazes 20        # quick score of the built-in models; without the flag it rewrites RESULTS.md
 npm run compare -- a.safetensors b.safetensors   # models on the same mazes; --prefix compare is for final decisions only
 ```
 
@@ -38,8 +38,9 @@ during playback.
 `MazeSolverPlugin` and registering it in that folder's `registry.ts`. The dropdowns, share links and
 exports pick it up from there.
 
-**Mauze AI is a lazy solver** (`src/core/solvers/builtInSolver.ts`). Its weights load on first use, so `solve()`
-throws until `load()` has finished. `main.ts` handles the wait in `loadSelectedSolvers`.
+**The Mauze AI models are lazy solvers**, listed in `BUILT_IN_MODELS` in `src/core/solvers/builtInSolver.ts`. The
+weights of each load on first use, so `solve()` throws until `load()` has finished. `main.ts` handles the wait in
+`loadSelectedSolvers`.
 
 ## Rules that must not break
 
@@ -57,15 +58,15 @@ throws until `load()` has finished. `main.ts` handles the wait in `loadSelectedS
 - **The Python engine copy must match the TypeScript one.** After changing the generator, exit picker, `Rng` or
   observation, run `npm run fixtures` and `pytest training`, then retrain. After editing `mauze_env.py`, delete
   `training/__pycache__` first: Numba does not notice changes to functions imported from another file.
-- **Solver and generator ids are public.** Links and exported runs contain them.
+- **Solver and generator ids are public.** Links and exported runs contain them. `mauze-ai` means Axion for good.
 - **Changing the shape of an exported run** means raising `RUN_SCHEMA_VERSION`. Exports never contain model
   weights.
 - **Keep `base: './'` in `vite.config.ts`.** Pages paths are case-sensitive and the site is served from
   `/Mauze/`. The base was once `/mauze/`, and the live page was blank. `tests/deploy.test.ts` guards this.
 - **Load files in `public/` through `import.meta.env.BASE_URL`**, never from a path that starts with `/`.
 
-- **A new built-in model takes the next codename** in `training/README.md` and a new file name, and ships with a
-  fresh `RESULTS.md`.
+- **A new built-in model takes the next codename** in `training/README.md`, a new solver id and a new file name, and
+  ships with a fresh `RESULTS.md`. Older models stay, because shared links name them.
 
 ## Testing and shipping
 

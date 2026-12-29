@@ -242,7 +242,7 @@ Played once, on the `compare-` mazes, with the app's own solver. C, D and E are 
 - **A** is Axion.
 - **B** is Axion plus PPO.
 - **C** is the full 11×11 imitation run.
-- **D** is C plus PPO.
+- **D** is C plus PPO. It shipped as Baryon.
 - **E** is C plus extra imitation.
 
 Mazes solved:

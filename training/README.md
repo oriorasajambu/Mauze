@@ -1,15 +1,24 @@
 # Training Mauze AI
 
-This folder trains the neural mouse behind **Mauze AI** in the solver list and writes it to
-`public/models/`. The app never runs anything here.
+This folder trains the neural mice behind **Mauze AI** in the solver list. The app never runs anything here.
 
-The current model is **Axion**. [RESULTS.md](RESULTS.md) has its scores.
+Two models ship with the app, **Axion** and **Baryon**. [RESULTS.md](RESULTS.md) has their scores.
+
+| | Axion | Baryon |
+| --- | --- | --- |
+| Solver id | `mauze-ai` | `mauze-ai-baryon` |
+| Contract | `mauze-ai-v1`, 7×7 | `mauze-ai-v2`, 11×11 |
+| Training | Imitation | Imitation with a gradual start, then PPO |
+
+On the 12,000 `compare-` mazes, Baryon's optimal ratio is 1.8 points higher on average. But it gets stuck more often
+on Massive (22 of 2,000 against 11) and takes about 1.5 times as long to solve one. That is below the bar set for it
+beforehand, and the owner chose to ship it anyway. [NOTES.md](NOTES.md) has the whole story.
 
 ## Codenames
 
 Each model that ships takes the next name in this list. Test runs don't use one up.
 
-**Axion** (v3), Baryon, Cypher, Dexis, Echelon, Fluxion, Genos, Helion, Ionis, Jovian, Kinetix, Lumina,
+**Axion** (v3), **Baryon** (v4), Cypher, Dexis, Echelon, Fluxion, Genos, Helion, Ionis, Jovian, Kinetix, Lumina,
 Myriad, Nexis, Omnis, Praxis, Quanta, Radian, Syntra, Talos, Umbra, Vespera, Wyvern, Xylon, Yotta,
 Zephryn.
 
@@ -73,9 +82,6 @@ next to the model, which is saved at every progress line, as if it had never sto
 the recent training states too, so they take a few hundred megabytes. Put trial runs in `training/runs/`, which
 Git ignores.
 
-**`python training/train.py` with no `--out` replaces the model of the current codename.** Use that only to
-ship one.
-
 ### Improve a finished model
 
 ```bash
@@ -104,12 +110,22 @@ between finished models.** Tuning on those mazes would make them useless for it.
 
 ### Ship a new model
 
-1. Take the next codename. Set `CODENAME` in `train.py`, and `BUILT_IN_MODEL_CODENAME` and
-   `BUILT_IN_MODEL_FILENAME` in `src/core/solvers/builtInSolver.ts`.
-2. Run `python training/train.py`. It writes `public/models/mauze-ai-<codename>.safetensors`. Delete the old
-   file.
+1. Take the next codename and write the model's file with it:
+   `python training/trim.py <model> public/models/mauze-ai-<codename>.safetensors --codename <Codename>`.
+2. Add the model at the end of `BUILT_IN_MODELS` in `src/core/solvers/builtInSolver.ts`, with a new solver id. Keep
+   the older models and their files, because links and exported runs name them.
 3. Run `npm run benchmark`, which rewrites `RESULTS.md`, and then `npm test`.
-4. Mark the codename as shipped in the list above, and update the name in the main README.
+4. Mark the codename as shipped in the list above, and update the main README and the version badge in
+   `src/ui/controls.ts`.
+
+**Baryon was made like this:**
+
+```bash
+python training/train.py --window 11 --warmup 3000 --seed 1 --out training/runs/c-full.safetensors
+python training/trim.py training/runs/c-full.safetensors training/runs/c.safetensors
+python training/ppo.py --start training/runs/c.safetensors --seed 1 --out training/runs/d.safetensors
+python training/trim.py training/runs/d.safetensors public/models/mauze-ai-baryon.safetensors --codename Baryon
+```
 
 ## How it works
 
@@ -129,7 +145,7 @@ situations it really gets into, and every illegal choice it makes stays in the l
 
 **Imitation first, PPO second.** Axion is trained by imitation alone, in the style of DAgger: the teacher can
 already work out the exact cost of each move. `ppo.py` then lets a model find out what pays over a whole run. It
-is worth less than a point, and no model trained that way has shipped. [NOTES.md](NOTES.md) has the numbers.
+gave Baryon 0.8 of its 1.8 points over Axion. [NOTES.md](NOTES.md) has the numbers.
 
 **No favourite direction.** The weights are tied so that turning or mirroring a maze turns or mirrors
 the choice (`network.py`). The exported file is still a plain MLP.

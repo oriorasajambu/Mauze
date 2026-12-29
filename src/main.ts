@@ -420,7 +420,8 @@ function bootstrap(): void {
    */
   async function loadSelectedSolvers(): Promise<void> {
     cancelSolverLoading();
-    const waiting = [currentUrlState.solverA, currentUrlState.solverB]
+    const selected = new Set([currentUrlState.solverA, currentUrlState.solverB]);
+    const waiting = [...selected]
       .filter((id) => id !== NONE_SOLVER_ID)
       .map((id) => solverRegistry.get(id))
       .filter(isLazySolver)
@@ -429,21 +430,21 @@ function bootstrap(): void {
 
     const ticket = solverLoadTicket;
     isLoadingSolvers = true;
-    controls.setSolverLoading(waiting[0].name);
+    controls.setSolverLoading(waiting.map((plugin) => plugin.name).join(' and '));
 
-    try {
-      await Promise.all(waiting.map((plugin) => plugin.load()));
-      if (ticket !== solverLoadTicket) return;
-    } catch (err) {
-      if (ticket !== solverLoadTicket) return;
-      const failed = new Set(waiting.map((plugin) => plugin.id));
+    const results = await Promise.allSettled(waiting.map((plugin) => plugin.load()));
+    if (ticket !== solverLoadTicket) return;
+    const failure = results.find((result) => result.status === 'rejected');
+    if (failure) {
+      const failed = new Set(waiting.filter((plugin) => !plugin.isReady).map((plugin) => plugin.id));
       currentUrlState = {
         ...currentUrlState,
         solverA: failed.has(currentUrlState.solverA) ? DEFAULT_SOLVER_A_ID : currentUrlState.solverA,
         solverB: failed.has(currentUrlState.solverB) ? DEFAULT_SOLVER_B_ID : currentUrlState.solverB,
       };
       writeUrlState(currentUrlState);
-      const reason = err instanceof Error ? err.message : 'The model could not be loaded.';
+      const reason =
+        failure.reason instanceof Error ? failure.reason.message : 'The model could not be loaded.';
       controls.showToast(`${reason} Pick it again to retry.`, 'error');
     }
     recomputeSolvers(false);

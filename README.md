@@ -41,11 +41,15 @@ route. An AI mouse walks every step, including the way back out of a dead end.
 
 ## Mauze AI
 
-Mauze AI is the game's own neural mouse. It sees only the 7×7 cells around it, the direction of the exit and
-where it has already been, and it walks every step itself. The model downloads the first time you pick it.
+Mauze AI is the game's own neural mouse. It sees only the cells around it, the direction of the exit and where
+it has already been, and it walks every step itself. There are two models, and each downloads the first time you
+pick it:
 
-The current model is **Axion**. [How it scores](training/RESULTS.md) against A\* and BFS, and
-[how it is trained](training/README.md).
+- **Axion** sees 7×7 cells.
+- **Baryon** sees 11×11 cells and wastes fewer steps on average. It takes longer to solve a maze, and it gets stuck a
+  little more often on Massive.
+
+See [how they score](training/RESULTS.md) against A\* and BFS, and [how they are trained](training/README.md).
 
 ## Bring your own AI
 
