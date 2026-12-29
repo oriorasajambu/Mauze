@@ -42,25 +42,32 @@ route. An AI mouse walks every step, including the way back out of a dead end.
 ## Mauze AI
 
 Mauze AI is the game's own neural mouse. It sees only the cells around it, the direction of the exit and where
-it has already been, and it walks every step itself. There are two models, and each downloads the first time you
+it has already been, and it walks every step itself. There are three models, and each downloads the first time you
 pick it:
 
 - **Axion** sees 7×7 cells.
 - **Baryon** sees 11×11 cells and wastes fewer steps on average. It takes longer to solve a maze, and it gets stuck a
   little more often on Massive.
+- **Cypher** has the same network as Baryon, and it also remembers every cell it has seen. A fixed rule, not the
+  network, keeps it out of branches that provably don't hold the exit. It wastes the fewest steps of the three.
 
 See [how they score](training/RESULTS.md) against A\* and BFS, and [how they are trained](training/README.md).
 
 ## Bring your own AI
 
 A model sees what is near the mouse and scores the four directions. The app blocks moves into walls and
-sends the mouse the best-scoring way that is left. There are two contracts. They differ only in how far the
-mouse sees:
+sends the mouse the best-scoring way that is left. There are three contracts. They differ only in how far the
+mouse sees and in whether the app keeps a map for it:
 
-| Contract | Window | Input values |
-| --- | --- | --- |
-| `mauze-ai-v1` | 7×7 | 257 |
-| `mauze-ai-v2` | 11×11 | 617 |
+| Contract | Window | Input values | Map |
+| --- | --- | --- | --- |
+| `mauze-ai-v1` | 7×7 | 257 | no |
+| `mauze-ai-v2` | 11×11 | 617 | no |
+| `mauze-ai-v3` | 11×11 | 617 | yes |
+
+**The map** remembers every cell the mouse has seen. The app also blocks each way that the map proves cannot lead to
+the exit, and it doesn't ask the model where only one way is left. The model gets no extra inputs, so a v2 model can
+play with the map if its metadata names `mauze-ai-v3`.
 
 **Input:** one list of `float32` values.
 
@@ -99,7 +106,7 @@ npm run dev       # local server with hot reload
 npm test          # test suite
 npm run build     # type check, then build into dist/
 npm run preview   # serve the build
-npm run benchmark # score the built-in model and rewrite training/RESULTS.md
+npm run benchmark # score the built-in models and rewrite training/RESULTS.md
 npm run fixtures  # re-record the data that checks the Python training code
 ```
 

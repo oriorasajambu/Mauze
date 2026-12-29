@@ -2,23 +2,26 @@
 
 This folder trains the neural mice behind **Mauze AI** in the solver list. The app never runs anything here.
 
-Two models ship with the app, **Axion** and **Baryon**. [RESULTS.md](RESULTS.md) has their scores.
+Three models ship with the app, **Axion**, **Baryon** and **Cypher**. [RESULTS.md](RESULTS.md) has their scores.
 
-| | Axion | Baryon |
-| --- | --- | --- |
-| Solver id | `mauze-ai` | `mauze-ai-baryon` |
-| Contract | `mauze-ai-v1`, 7×7 | `mauze-ai-v2`, 11×11 |
-| Training | Imitation | Imitation with a gradual start, then PPO |
+| | Axion | Baryon | Cypher |
+| --- | --- | --- | --- |
+| Solver id | `mauze-ai` | `mauze-ai-baryon` | `mauze-ai-cypher` |
+| Contract | `mauze-ai-v1`, 7×7 | `mauze-ai-v2`, 11×11 | `mauze-ai-v3`, 11×11 and a map |
+| Training | Imitation | Imitation with a gradual start, then PPO | None: Baryon's network, unchanged |
 
 On the 12,000 `compare-` mazes, Baryon's optimal ratio is 1.8 points higher on average. But it gets stuck more often
 on Massive (22 of 2,000 against 11) and takes about 1.5 times as long to solve one. That is below the bar set for it
-beforehand, and the owner chose to ship it anyway. [NOTES.md](NOTES.md) has the whole story.
+beforehand, and the owner chose to ship it anyway.
+
+On the same mazes, Cypher's ratio is 14.0 points above Baryon's. It solves all of them, and a Massive one takes it about
+two thirds of Baryon's time. [NOTES.md](NOTES.md) has the whole story of both.
 
 ## Codenames
 
 Each model that ships takes the next name in this list. Test runs don't use one up.
 
-**Axion** (v3), **Baryon** (v4), Cypher, Dexis, Echelon, Fluxion, Genos, Helion, Ionis, Jovian, Kinetix, Lumina,
+**Axion** (v3), **Baryon** (v4), **Cypher** (v5), Dexis, Echelon, Fluxion, Genos, Helion, Ionis, Jovian, Kinetix, Lumina,
 Myriad, Nexis, Omnis, Praxis, Quanta, Radian, Syntra, Talos, Umbra, Vespera, Wyvern, Xylon, Yotta,
 Zephryn.
 
@@ -71,7 +74,7 @@ top of `train.py`.
 
 `--window 11` gives the mouse an 11×11 view instead of 7×7, `--features 64 32` widens the second hidden layer,
 and `--half` writes the file in half precision. The app plays 7×7 models (`mauze-ai-v1`) and 11×11 ones
-(`mauze-ai-v2`), and so do `benchmark` and `compare`. Any other window is for experiments only.
+(`mauze-ai-v2`, or `mauze-ai-v3` with a map), and so do `benchmark` and `compare`. Any other window is for experiments only.
 
 **Add `--warmup 3000` to any new run.** The learning rate then climbs over the first 3,000 steps. Without it, up to
 half of the first layer switches off for good in the first round, and some seeds never learn to skip dead ends.
@@ -127,10 +130,21 @@ python training/ppo.py --start training/runs/c.safetensors --seed 1 --out traini
 python training/trim.py training/runs/d.safetensors public/models/mauze-ai-baryon.safetensors --codename Baryon
 ```
 
+**Cypher is not trained.** `scripts/writeCypherModel.ts` writes it from Baryon's file and changes only the metadata:
+
+```bash
+npx vite-node scripts/writeCypherModel.ts public/models/mauze-ai-cypher.safetensors
+```
+
 ## How it works
 
 **What the mouse knows.** Only its contract's observation: the walls and visit counts in a 7×7 or 11×11 window,
-the way it came, and the direction of the exit. It has no map and no memory beyond those visit counts.
+the way it came, and the direction of the exit. The network has no map and no memory beyond those visit counts.
+
+**What the map adds in `mauze-ai-v3`.** The app, not the network, remembers every cell the mouse has seen. It rules out
+each branch that provably doesn't hold the exit, and asks the network only where more than one way is left. The rule is
+in `src/core/ai/mazeMap.ts`, and [NOTES.md](NOTES.md) explains it. There is no Python copy of it, so training a model
+for `mauze-ai-v3` needs that copy first.
 
 **Exact labels.** Every maze here is a tree, so each wrong turn has a known price: the mouse walks that
 whole branch and back. `rollout.py` uses the solved maze, the same route A\* finds, to price every move

@@ -16,6 +16,8 @@ const cypher = createSafetensorsSolverPlugin(compileMauzeAiModel(cypherFile), { 
 
 describe('Cypher', () => {
   it("is Baryon's network, tensor for tensor, under its own name and contract", () => {
+    // The file that ships is the one the script writes.
+    expect(readFileSync('public/models/mauze-ai-cypher.safetensors').equals(buildCypherModel())).toBe(true);
     expect([...cypherFile.tensors]).toEqual([...baryonFile.tensors]);
     expect(cypherFile.metadata).toEqual({
       ...baryonFile.metadata,

@@ -1,4 +1,4 @@
-import { MAUZE_AI_V1, MAUZE_AI_V2 } from '../core/ai/contract';
+import { MAUZE_AI_V1, MAUZE_AI_V2, MAUZE_AI_V3, MODEL_CONTRACTS } from '../core/ai/contract';
 import type { AiModelMetadata } from '../core/ai/inference';
 import type { MazeGeneratorPlugin } from '../core/generators/registry';
 import { MAZE_SIZE_PRESETS, type MazeSizeKey } from '../core/maze';
@@ -176,7 +176,7 @@ export class Controls {
             </div>
             <h1 class="text-base font-bold tracking-wider text-slate-100">MAUZE</h1>
             <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30">
-              v4 Mauze AI
+              v5 Mauze AI
             </span>
           </div>
           <span id="mz-summary-badge" class="hidden sm:inline-flex items-center text-xs text-slate-400 bg-slate-800/70 border border-slate-700/70 px-2.5 py-0.5 rounded-md font-mono">
@@ -525,8 +525,10 @@ export class Controls {
         <div class="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-slate-900 border border-slate-700/90 shadow-2xl overflow-hidden select-text">
           <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-slate-900/95 shrink-0">
             <div class="flex items-center gap-2.5">
-              <span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/35">${MAUZE_AI_V1.version}</span>
-              <span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/35">${MAUZE_AI_V2.version}</span>
+              ${MODEL_CONTRACTS.map(
+                ({ version }) =>
+                  `<span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/35">${version}</span>`,
+              ).join('\n              ')}
               <h3 class="text-sm font-bold text-slate-100">Observation &amp; Action Tensor Contract</h3>
             </div>
             <button id="mz-close-modal" type="button" class="px-2.5 py-1 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer">
@@ -540,8 +542,11 @@ export class Controls {
               Mauze parses the binary header and runs inference 100% locally in TypeScript.
             </p>
             <p class="text-slate-300">
-              The two contracts differ only in the size of the window. Name the one you trained for in the file's metadata.
-              A file that names none is read as <code class="font-mono text-violet-300">${MAUZE_AI_V1.version}</code>.
+              <code class="font-mono text-violet-300">${MAUZE_AI_V2.version}</code> has a wider window than
+              <code class="font-mono text-violet-300">${MAUZE_AI_V1.version}</code>.
+              <code class="font-mono text-violet-300">${MAUZE_AI_V3.version}</code> has the same inputs as
+              ${MAUZE_AI_V2.version}, and the app also keeps a map of every cell the mouse has seen.
+              Name the one you trained for in the file's metadata. A file that names none is read as ${MAUZE_AI_V1.version}.
             </p>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -552,7 +557,7 @@ export class Controls {
                   <li><span class="text-slate-500">[4..6)</span>   Exit vector [Δx/(W-1), Δy/(H-1)]</li>
                   <li><span class="text-slate-500">[6..8)</span>   Exit unit bearing [Δx/d, Δy/d]</li>
                   <li><span class="text-slate-500">[8..12)</span>  Reverse step mask [cameN,E,S,W]</li>
-                  ${[MAUZE_AI_V1, MAUZE_AI_V2]
+                  ${MODEL_CONTRACTS
                     .map(
                       ({ version, windowSize, observationDim }) =>
                         `<li><span class="text-slate-500">[12..${observationDim})</span> ${version}: ego patch <code class="text-violet-300">[5, ${windowSize}, ${windowSize}]</code></li>`,
@@ -567,6 +572,7 @@ export class Controls {
                 <ul class="space-y-1 text-[11px] text-slate-300">
                   <li>4 raw logits mapped to <code class="font-mono text-emerald-200">[N, E, S, W]</code>.</li>
                   <li>Blocked walls are masked to <code class="font-mono">-Infinity</code> automatically.</li>
+                  <li><strong>${MAUZE_AI_V3.version}:</strong> so is every way that the map proves cannot lead to the exit. With one way left, the model is not asked.</li>
                   <li><strong>Guardrails:</strong> Step limit cap (<code class="font-mono">min(25k, 4·W·H)</code>) + directed-edge stagnation loop detector.</li>
                   <li><strong>Dtypes:</strong> <code class="font-mono">F32</code>, <code class="font-mono">F16</code>, <code class="font-mono">BF16</code>, <code class="font-mono">I8</code>.</li>
                 </ul>
@@ -589,7 +595,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
             </div>
 
             <div class="space-y-1.5">
-              <div class="font-semibold text-slate-200">The Same Network for ${MAUZE_AI_V2.version}</div>
+              <div class="font-semibold text-slate-200">The Same Network for ${MAUZE_AI_V2.version} and ${MAUZE_AI_V3.version}</div>
               <pre class="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-200 overflow-x-auto">model = nn.Sequential(
     nn.Linear(${MAUZE_AI_V2.observationDim}, 128),
     nn.ReLU(),
@@ -597,7 +603,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     nn.ReLU(),
     nn.Linear(64, 4),  # [N, E, S, W] logits
 )
-save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${MAUZE_AI_V2.version}", "activation": "relu"})</pre>
+save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${MAUZE_AI_V2.version}", "activation": "relu"})  # or "${MAUZE_AI_V3.version}"</pre>
             </div>
           </div>
 

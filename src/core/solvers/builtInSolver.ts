@@ -29,6 +29,14 @@ export const BUILT_IN_MODELS: readonly BuiltInModel[] = [
     filename: 'mauze-ai-baryon.safetensors',
     description: 'Sees an 11×11 window and also learned from whole runs. Wastes fewer steps than Axion on average.',
   },
+  {
+    solverId: 'mauze-ai-cypher',
+    codename: 'Cypher',
+    name: 'Mauze AI (Cypher)',
+    filename: 'mauze-ai-cypher.safetensors',
+    description:
+      "Baryon's network with a map. It remembers every cell it has seen, and a fixed rule keeps it out of proven dead ends.",
+  },
 ];
 
 /** A solver whose weights are fetched the first time someone picks it. */
