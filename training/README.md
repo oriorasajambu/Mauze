@@ -64,6 +64,10 @@ top of `train.py`.
 and `--half` writes the file in half precision. The app plays 7×7 models (`mauze-ai-v1`) and 11×11 ones
 (`mauze-ai-v2`), and so do `benchmark` and `compare`. Any other window is for experiments only.
 
+**Add `--warmup 3000` to any new run.** The learning rate then climbs over the first 3,000 steps. Without it, up to
+half of the first layer switches off for good in the first round, and some seeds never learn to skip dead ends.
+Axion was trained without it, so it is off by default.
+
 If a run stops, start it again with the same options and `--resume`. It carries on from the `.checkpoint.pt` file
 next to the model, which is saved at every progress line, as if it had never stopped. Checkpoints hold
 the recent training states too, so they take a few hundred megabytes. Put trial runs in `training/runs/`, which
@@ -71,6 +75,18 @@ Git ignores.
 
 **`python training/train.py` with no `--out` replaces the model of the current codename.** Use that only to
 ship one.
+
+### Improve a finished model
+
+```bash
+python training/ppo.py --start try.safetensors --out training/runs/better.safetensors    # PPO, half an hour or more
+python training/trim.py training/runs/better.safetensors training/runs/smaller.safetensors
+```
+
+`ppo.py` lets a finished model learn from whole runs. It keeps the best round whose solve rates hold, and stops by
+itself when they stay too low. It takes `--resume` as well. `trim.py` removes the features that never switch on. The
+model plays the same, but an 11×11 one is about 40% smaller and quicker to run. `train.py --start` gives a finished
+model more imitation instead, which gained nothing when we tried it.
 
 ### Compare models
 
@@ -111,8 +127,9 @@ skip dead ends it can already see. The rules count for more as training goes on.
 **Its own mistakes.** The training states come from the network's own walks, so it learns from the
 situations it really gets into, and every illegal choice it makes stays in the lessons for longer.
 
-**No reinforcement learning yet.** Axion is trained by imitation alone, in the style of DAgger: the
-teacher can already work out the exact cost of each move. Baryon is planned to add a PPO stage.
+**Imitation first, PPO second.** Axion is trained by imitation alone, in the style of DAgger: the teacher can
+already work out the exact cost of each move. `ppo.py` then lets a model find out what pays over a whole run. It
+is worth less than a point, and no model trained that way has shipped. [NOTES.md](NOTES.md) has the numbers.
 
 **No favourite direction.** The weights are tied so that turning or mirroring a maze turns or mirrors
 the choice (`network.py`). The exported file is still a plain MLP.
@@ -129,5 +146,7 @@ come from mazes the model never saw.
 | `rollout.py` | Labels states and plays mazes, compiled with Numba |
 | `network.py` | The direction-neutral network |
 | `train.py` | The training loop and the `.safetensors` export |
+| `ppo.py`, `ppo_rollout.py` | The PPO stage, and the runs it learns from |
+| `trim.py` | Removes features that never switch on |
 | `test_*.py`, `fixtures/` | Proof that the Python copy matches the app |
 | `NOTES.md` | Settings, measurements and decisions on the way to Baryon |

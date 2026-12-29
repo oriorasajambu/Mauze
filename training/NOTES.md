@@ -1,5 +1,9 @@
 # Notes on training Baryon
 
+**Outcome: no model passed the bar.** The best one, D, gained 1.8 points where 3 were asked for, and solved fewer
+Massive mazes than Axion. The owner saw the table and chose to ship D as Baryon anyway, on 29 December 2026. See
+"The final comparison" at the end.
+
 Working notes, so that anyone can pick the work up where it stopped. The finished method belongs in
 [README.md](README.md).
 
@@ -152,8 +156,9 @@ unsolved maze counting 0. 15×15 is in half precision.
 | 11×11, 64×32 | 1 | 67.5% | 58.1% | 49.7% | 45.8% | 55.3% |
 | | 2 | 71.7% | 64.8% | 57.1% | 49.1% | 60.7% |
 
-**11×11 is the window.** Its worst seed beats the best seed of every other window. Seeds 2 and 3 were added because
-seed 1 alone put 9×9 below 7×7, which a wider view cannot explain. The larger network shows no gain.
+**11×11 won this round**, and the larger network showed no gain. Seeds 2 and 3 were added because seed 1 alone put
+9×9 below 7×7, which a wider view cannot explain. But much of 11×11's lead turned out to be luck with stuck runs: see
+"The gradual start".
 
 On the full `validation-` mazes (4,000 Small, 4,000 Medium, 2,000 Big, 2,000 Massive), played by the app's own
 solver with a local change that accepts any window. Axion had 500 rounds, the others 150. The difference is the
@@ -183,3 +188,107 @@ and 4 follow with the same recipe.
 
 **Two runs of one seed can still drift apart.** Of four repeats of a 3-round run with the same code and 5 threads,
 three printed the same numbers and one differed slightly from round 2. The earlier checks, with all threads, were identical.
+
+## The gradual start
+
+The stuck runs had a cause. With the learning rate at 2e-3 from the first step, 34% to 45% of the 64 shared
+first-layer features switched off for good in round 1, and 9 of the 16 in the second layer. `--warmup 3000` lets the
+rate climb first, and after 12 rounds 51 to 57 of the 64 were still in use.
+
+Mean ratio over the four sizes on `train.py`'s validation mazes, where Axion scores 65.2%. All runs are 11×11 and
+500 rounds long:
+
+| Seed | Without warmup | With warmup |
+| --- | --- | --- |
+| 1 | about 45%, stopped at round 360 | 65.2% |
+| 2 | 64.3% at best | not run |
+| 3 | about 52%, stopped around round 260 | 65.9% |
+| 4 | about 57%, stopped around round 260 | 65.2% |
+
+**It also undoes the first window comparison.** 7×7 with warmup reaches 64.0%, 64.7% and 59.2% after 150 rounds, a mean
+of 62.6%, up from 56.2% and above the 60.2% that made 11×11 the winner. With warmup and seed 1, 9×9 scores 62.2% and
+11×11 60.3% after 150 rounds. So the choice of 11×11 rests on the full runs below, not on the table above.
+
+On the full `validation-` mazes, warmup seeds 1, 3 and 4 beat Axion by 0.7, 0.9 and 0.4 points, and seed 2 without
+warmup lost by 0.6. **Seed 1 became model C**, because it solves the most: 1,981 Massive mazes against 1,953 for seed 3.
+
+## PPO
+
+All trials started from Axion, and the settings were tuned on `validation-` mazes only (2,000, 2,000, 1,000 and
+1,000). Axion's mean ratio there is 64.9%.
+
+| Trial | Rounds | Learning rate | Penalty at forks | Other | Best kept, or last | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| t1 | 100 | 1e-4 | 1 → 0.1 | no corridor penalty | 65.3% | small gain |
+| t2 | 60 | 5e-4 | 0.05 → 0.01 | no corridor penalty | 63.1% | Massive solved fell to 92.5%, from loops |
+| t3 | 100 | 3e-4 | 0.2 → 0.05 | | 65.1% | small gain |
+| t4 | 100 | 1e-4 | 0.1 → 0.02 | | 65.5% | best settings |
+| t5 | 300 | 1e-4 | 0.1 → 0.02 | | 65.5% | **model B** |
+| t6 | 160 | 3e-4 | 0.05 → 0.01 | averaged weights | 65.2% | stopped, Massive solved too low |
+
+**The corridor penalty matters.** PPO learns only at forks, but the network is shared, so its behaviour in corridors
+drifted too, and one habit of turning back there makes a loop.
+
+**D** is t5's recipe from C with three seeds. All three stopped by the solve-rate rule, after 200, 100 and 60 rounds.
+Seed 1 rose from 65.4% to 66.2% and became D. Seed 2 reached 65.9%, and seed 3 never had a check it could keep.
+
+**E** is C with 35 more rounds of imitation at a learning rate of 2e-4, about 6,000 steps. A full PPO run is about 6,800
+steps, though D stopped at 4,440. The best round was the fifth.
+
+## The final comparison
+
+Played once, on the `compare-` mazes, with the app's own solver. C, D and E are 11×11 and trimmed.
+
+- **A** is Axion.
+- **B** is Axion plus PPO.
+- **C** is the full 11×11 imitation run.
+- **D** is C plus PPO.
+- **E** is C plus extra imitation.
+
+Mazes solved:
+
+| | A | B | C | D | E |
+| --- | --- | --- | --- | --- | --- |
+| Small, of 4,000 | 3,999 | 4,000 | 3,998 | 3,998 | 3,998 |
+| Medium, of 4,000 | 3,997 | 4,000 | 3,996 | 4,000 | 3,996 |
+| Big, of 2,000 | 1,997 | 1,995 | 1,997 | 1,997 | 1,993 |
+| Massive, of 2,000 | 1,989 | 1,988 | 1,980 | 1,978 | 1,963 |
+
+Optimal ratio, and the difference from Axion in points with its 95% interval:
+
+| | A | B | C | D | E |
+| --- | --- | --- | --- | --- | --- |
+| Small | 73.99% | +0.29 (-0.19 to +0.77) | +0.99 (+0.21 to +1.78) | +1.00 (+0.25 to +1.76) | +0.96 (+0.18 to +1.75) |
+| Medium | 67.19% | +0.02 (-0.48 to +0.51) | +0.62 (-0.14 to +1.37) | +1.27 (+0.55 to +2.00) | +0.93 (+0.19 to +1.69) |
+| Big | 60.38% | +0.92 (+0.23 to +1.60) | +1.54 (+0.52 to +2.59) | +2.72 (+1.71 to +3.72) | +1.48 (+0.44 to +2.54) |
+| Massive | 55.74% | +1.33 (+0.70 to +1.96) | +0.71 (-0.28 to +1.68) | +2.12 (+1.16 to +3.08) | +0.41 (-0.60 to +1.39) |
+| **Average** | | **+0.64** | **+0.96** | **+1.78** | **+0.95** |
+
+File size, and mean solve time over 100 Massive mazes:
+
+| | A | B | C | D | E |
+| --- | --- | --- | --- | --- | --- |
+| File | 0.79 MB | 0.79 MB | 0.88 MB | 0.88 MB | 0.88 MB |
+| Massive solve time | 619 ms | 592 ms | 864 ms | 902 ms | 888 ms |
+
+**D is the best model, and it does not pass:**
+
+| The bar | D | |
+| --- | --- | --- |
+| Solves at least as many as Axion at every size | 1 fewer Small, 11 fewer Massive | fails |
+| At least 3 points more on average | +1.78 | fails |
+| The interval is above zero at every size | yes | passes |
+| File under 2 MB | 0.88 MB | passes |
+| Massive solve time at most twice Axion's | 1.46 times | passes |
+
+**Where D's 1.78 points come from:**
+
+- **0.96 from the 11×11 run (C - A).** That is not the view alone: C also has the gradual start, and was picked from
+  several seeds.
+- **0.82 from PPO (D - C).** Extra imitation gave nothing (E - C is -0.01), so it is PPO and not just more training.
+  From Axion, PPO gave 0.64 (B - A).
+
+**What a next attempt should know:** every imitation run levels off near Axion's score, whatever its window, though
+the 11×11 ones do use their view. They pick the right branch first about 95% of the time against Axion's 93%, and enter
+half of the dead ends three cells deep against Axion's 79%. They also loop more often on Massive, so a wider view needs
+a remedy for loops before anything else.
