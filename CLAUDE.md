@@ -61,6 +61,9 @@ weights of each load on first use, so `solve()` throws until `load()` has finish
   Which contract does that is its `usesMap` property, never a check on the version text.
 - **The map rule never closes the last way to the exit, but with loops it can close the fastest.** `mazeMap.ts` says why.
   `tests/mazeMap.test.ts` checks it on mazes with 2 and 3 routes. Give any other kind of loop its own check there.
+- **The hunt mouse knows only the walls of cells it has been in.** `ExploreMap` reads a wall nowhere but in `enter`.
+  `tests/hunt.test.ts` changes every wall the mouse never saw and expects the same walk. Choosing openings badly may cost
+  steps, but never the shortest fast run.
 - **The Python engine copy must match the TypeScript one.** After changing the generator, exit picker, `Rng` or
   observation, run `npm run fixtures` and `pytest training`, then retrain. After editing `mauze_env.py`, delete
   `training/__pycache__` first: Numba does not notice changes to functions imported from another file.

@@ -1,4 +1,4 @@
-import type { SolveEvent } from '../events';
+import type { MoveLeg, SolveEvent } from '../events';
 import {
   type MazeGrid,
   getAccessibleNeighbors,
@@ -24,6 +24,8 @@ export interface SolverMetrics {
   shortestPathLength: number;
   optimalPathRatio: number;
   solveTimeMs: number;
+  /** How `stepsTaken` splits up, for a mouse that searches first and then runs */
+  legSteps?: Record<MoveLeg, number>;
 }
 
 export interface SolverRunOutput {
