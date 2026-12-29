@@ -28,7 +28,7 @@ import {
 } from './core/solvers/registry';
 import { createSafetensorsSolverPlugin } from './core/solvers/safetensorsSolver';
 import { Camera } from './engine/camera';
-import { DEFAULT_SPEED_INDEX, Runner } from './engine/runner';
+import { DEFAULT_SPEED_INDEX, type MouseTrackState, Runner, type RunnerSnapshot } from './engine/runner';
 import { MazeLayer } from './render/mazeLayer';
 import { type OverlayHoverCell, OverlayLayer } from './render/overlayLayer';
 import { Coachmarks, isBareUrlHash } from './ui/coachmarks';
@@ -118,6 +118,9 @@ function bootstrap(): void {
 
   let currentUrlState: UrlSandboxState = { ...initialUrlState };
   let animateCarve = false;
+  /** Mouse POV: whether it is on, and which mouse it shows */
+  let isPovOn = false;
+  let povSlot: MouseTrackState['slot'] = 'A';
   let activeContext!: ActiveMazeContext;
   let uploadedModelSeq = 0;
   let isLoadingSolvers = false;
@@ -223,6 +226,16 @@ function bootstrap(): void {
 
       onToggleAnimateCarve(enabled) {
         animateCarve = enabled;
+      },
+
+      onTogglePov(enabled) {
+        isPovOn = enabled;
+        showSnapshot(runner.getSnapshot());
+      },
+
+      onSelectPovMouse(slot) {
+        povSlot = slot;
+        showSnapshot(runner.getSnapshot());
       },
 
       onSelectSolverA(solverId) {
@@ -455,10 +468,19 @@ function bootstrap(): void {
       mazeLayer.applyCarveBatch(maze, carvedPairs);
       mazeCanvasDirty = true;
     },
-    onUpdate(snapshot) {
-      controls.updateSnapshot(snapshot);
-    },
+    onUpdate: showSnapshot,
   });
+
+  function showSnapshot(snapshot: RunnerSnapshot): void {
+    if (!snapshot.trackB) povSlot = 'A';
+    controls.updateSnapshot(snapshot, isPovOn ? povSlot : null);
+  }
+
+  /** The mouse whose view is on screen. Carving is always shown in full, because no mouse has started yet. */
+  function getWatchedMouse({ phase, trackA, trackB }: RunnerSnapshot): MouseTrackState | null {
+    if (!isPovOn || phase === 'carving') return null;
+    return povSlot === 'B' ? trackB : trackA;
+  }
 
   function cancelSolverLoading(): void {
     solverLoadTicket++;
@@ -734,12 +756,14 @@ function bootstrap(): void {
   });
 
   function renderFrame(nowMs: number): void {
+    const snapshot = runner.getSnapshot();
+    const watched = getWatchedMouse(snapshot);
+    if (mazeLayer.showOnly(snapshot.workingMaze, watched?.seen ?? null)) mazeCanvasDirty = true;
     if (mazeCanvasDirty) {
       mazeLayer.drawToViewport(mazeCtx!, viewportWidth, viewportHeight, dpr, camera);
       mazeCanvasDirty = false;
     }
 
-    const snapshot = runner.getSnapshot();
     overlayLayer.render(
       overlayCtx!,
       viewportWidth,
@@ -750,6 +774,7 @@ function bootstrap(): void {
       mazeLayer.getCellSize(),
       nowMs,
       hoverCell,
+      watched,
     );
 
     requestAnimationFrame(renderFrame);
