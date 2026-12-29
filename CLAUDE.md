@@ -53,7 +53,8 @@ throws until `load()` has finished. `main.ts` handles the wait in `loadSelectedS
   `src/core/ai/contract.ts`. Any change to what a value means needs a new contract version, not an edit. The
   README and the contract window in `controls.ts` describe it too, and `training/mauze_env.py` copies it.
 - **The Python engine copy must match the TypeScript one.** After changing the generator, exit picker, `Rng` or
-  observation, run `npm run fixtures` and `pytest training`, then retrain.
+  observation, run `npm run fixtures` and `pytest training`, then retrain. After editing `mauze_env.py`, delete
+  `training/__pycache__` first: Numba does not notice changes to functions imported from another file.
 - **Solver and generator ids are public.** Links and exported runs contain them.
 - **Changing the shape of an exported run** means raising `RUN_SCHEMA_VERSION`. Exports never contain model
   weights.
