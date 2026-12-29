@@ -1,9 +1,11 @@
-"""Python copy of the Mauze maze engine and the `mauze-ai-v1` observation.
+"""Python copy of the Mauze maze engine and the mouse's observation.
 
 Everything here mirrors the TypeScript in `src/core` bit for bit: the same seed gives the same
-maze, start and exit, and the same state gives the same 257 numbers. `test_parity.py` checks both
+maze, start and exit, and the same state gives the same numbers. `test_parity.py` checks both
 against fixtures that the TypeScript engine wrote, because a model trained on a slightly different
 observation would fail quietly in the browser.
+
+The window can be any odd size. 7x7 gives the 257 values of `mauze-ai-v1`.
 """
 
 from __future__ import annotations
@@ -19,11 +21,9 @@ DY = np.array([-1, 0, 1, 0], dtype=np.int64)
 
 SIZES = {"small": 15, "medium": 31, "big": 61, "massive": 121}
 
-RADIUS = 3
-WINDOW = 7
+WINDOW = 7  # the default, and the one `mauze-ai-v1` uses
 HEADER_DIM = 12
-PATCH_CELLS = WINDOW * WINDOW
-OBS_DIM = HEADER_DIM + 5 * PATCH_CELLS
+LAYERS = 5  # north, east, south and west walls, then visit counts
 ACTION_DIM = 4
 
 _M32 = 0xFFFFFFFF
@@ -177,9 +177,23 @@ def make_maze(seed: str, width: int) -> Maze:
 # --- Observation (src/core/ai/contract.ts) ----------------------------------------------------
 
 
+def obs_dim(window: int) -> int:
+    if window < 3 or window % 2 == 0:
+        raise ValueError(f"The window must be an odd size of at least 3, not {window}.")
+    return HEADER_DIM + LAYERS * window * window
+
+
+@njit(cache=True)
+def window_radius(inputs: int) -> int:
+    """How far the window of an observation with this many values reaches from the mouse."""
+    return int(round(np.sqrt((inputs - HEADER_DIM) / LAYERS))) // 2
+
+
 @njit(cache=True)
 def encode(walls, width, cell, prev, exit_cell, visits, out) -> None:
-    """Write the 257-value `mauze-ai-v1` observation for a square maze into `out`."""
+    """Write the observation for a square maze into `out`, whose length sets the window size."""
+    radius = window_radius(out.shape[0])
+    cells = (2 * radius + 1) ** 2
     height = walls.shape[0] // width
     x, y = cell % width, cell // width
     dx, dy = exit_cell % width - x, exit_cell // width - y
@@ -197,15 +211,15 @@ def encode(walls, width, cell, prev, exit_cell, visits, out) -> None:
                 out[8 + d] = 1.0
 
     i = HEADER_DIM
-    for oy in range(-RADIUS, RADIUS + 1):
-        for ox in range(-RADIUS, RADIUS + 1):
+    for oy in range(-radius, radius + 1):
+        for ox in range(-radius, radius + 1):
             nx, ny = x + ox, y + oy
             if 0 <= nx < width and 0 <= ny < height:
                 c = ny * width + nx
                 for p in range(4):
-                    out[i + p * PATCH_CELLS] = (walls[c] >> p) & 1
-                out[i + 4 * PATCH_CELLS] = min(1.0, visits[c] * 0.25)
+                    out[i + p * cells] = (walls[c] >> p) & 1
+                out[i + 4 * cells] = min(1.0, visits[c] * 0.25)
             else:
-                for p in range(5):
-                    out[i + p * PATCH_CELLS] = 1.0
+                for p in range(LAYERS):
+                    out[i + p * cells] = 1.0
             i += 1

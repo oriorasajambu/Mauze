@@ -127,3 +127,58 @@ So failures are nearly all loops, but not quite all.
 **Solve time depends on the training, not only on the layer sizes**, because the app skips inputs of zero. On a
 sample of Big mazes, Axion switches on about 85 of its 512 first-layer units per step and a 60-round model about
 197. On Massive that model took 1.5 times as long as Axion for 1.2 times the steps.
+
+## Which window
+
+150 rounds each, exactly like Axion apart from the window, on the CPU. The scores are the last round's, on
+`train.py`'s own validation mazes (1,000 Small, 600 Medium, 300 Big, 100 Massive), as optimal ratio with an
+unsolved maze counting 0. 15×15 is in half precision.
+
+| Window, features | Seed | Small | Medium | Big | Massive | Mean |
+| --- | --- | --- | --- | --- | --- | --- |
+| 7×7, 64×16 | 1 | 68.0% | 61.9% | 52.8% | 46.5% | 57.3% |
+| | 2 | 67.0% | 57.9% | 51.7% | 44.4% | 55.3% |
+| | 3 | 67.9% | 59.1% | 50.6% | 46.5% | 56.0% |
+| 9×9, 64×16 | 1 | 65.3% | 55.9% | 49.0% | 40.4% | 52.7% |
+| | 2 | 66.1% | 58.7% | 51.1% | 44.7% | 55.2% |
+| | 3 | 70.0% | 60.9% | 53.6% | 46.8% | 57.8% |
+| 11×11, 64×16 | 1 | 71.9% | 64.3% | 57.1% | 54.6% | 62.0% |
+| | 2 | 69.9% | 64.5% | 56.3% | 51.6% | 60.6% |
+| | 3 | 70.3% | 61.8% | 53.5% | 46.4% | 58.0% |
+| 15×15, 64×16 | 1 | 69.0% | 60.0% | 50.3% | 43.6% | 55.7% |
+| | 2 | 61.5% | 52.1% | 44.5% | 40.0% | 49.5% |
+| | 3 | 67.8% | 58.4% | 51.9% | 45.4% | 55.9% |
+| 11×11, 64×32 | 1 | 67.5% | 58.1% | 49.7% | 45.8% | 55.3% |
+| | 2 | 71.7% | 64.8% | 57.1% | 49.1% | 60.7% |
+
+**11×11 is the window.** Its worst seed beats the best seed of every other window. Seeds 2 and 3 were added because
+seed 1 alone put 9×9 below 7×7, which a wider view cannot explain. The larger network shows no gain.
+
+On the full `validation-` mazes (4,000 Small, 4,000 Medium, 2,000 Big, 2,000 Massive), played by the app's own
+solver with a local change that accepts any window. Axion had 500 rounds, the others 150. The difference is the
+mean over the four sizes:
+
+| Model | Massive solved | Massive ratio | Difference | File | Massive solve time |
+| --- | --- | --- | --- | --- | --- |
+| Axion, 7×7 | 1,990 | 54.7% | | 0.79 MB | 349 ms |
+| 7×7, seed 1 | 1,987 | 48.5% | -6.5 points | 0.79 MB | 660 ms |
+| 9×9, seed 3 | 1,921 | 46.7% | -6.8 points | 1.12 MB | 578 ms |
+| 11×11, seed 1 | 1,973 | 52.2% | -2.8 points | 1.53 MB | 772 ms |
+| 11×11, seed 2 | 1,967 | 50.7% | -4.1 points | 1.53 MB | 781 ms |
+| 15×15, seed 3 | 1,910 | 43.9% | -9.2 points | 1.30 MB (half) | 1,621 ms |
+| 11×11, 64×32, seed 2 | 1,941 | 52.0% | -2.3 points | 1.80 MB | 808 ms |
+
+**Solve time needs watching.** The bar is twice Axion's, so 698 ms here, and the short 11×11 runs are above it. An
+11×11 view has 2.5 times as many inputs, and most of the time goes into multiplying them.
+
+**A seed can get stuck.** The best runs learn to skip dead ends that reach one or two cells, and that lesson seems to
+come suddenly or not at all. On 150 Big mazes, Axion enters 1% of the visible dead ends one cell deep and 16% of
+those two cells deep. The 150-round models enter 4 to 17% and 37 to 59%.
+
+**The first full 11×11 run got stuck** and was stopped at round 360 of 500. With seed 1, the seed of the best
+150-round model, it peaked at a mean of 46% around round 200, below that model's 62%. It still entered 31% of the dead ends
+one cell deep. The learning rate falls more slowly over 500 rounds, so the two runs part ways early. Seeds 2, 3
+and 4 follow with the same recipe.
+
+**Two runs of one seed can still drift apart.** Of four repeats of a 3-round run with the same code and 5 threads,
+three printed the same numbers and one differed slightly from round 2. The earlier checks, with all threads, were identical.

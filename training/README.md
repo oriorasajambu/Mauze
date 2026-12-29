@@ -52,13 +52,22 @@ npm run benchmark -- --model try.safetensors --mazes 50      # score it, writes 
 ```
 
 Each progress line is followed by the time spent making mazes, walking and labelling them, learning, and
-validating. The same seed gives the same weights on the same machine.
+validating. The same seed usually gives the same weights on the same machine, but rounding can make two runs drift apart.
 
 You can also drop `try.safetensors` on the app's upload box and race it against Axion. A short run solves
 fewer of the big mazes than a full one.
 
 `--seed 2` trains on different mazes from a different starting point. The settings worth changing are at the
 top of `train.py`.
+
+`--window 11` gives the mouse an 11×11 view instead of 7×7, `--features 64 32` widens the second hidden layer,
+and `--half` writes the file in half precision. **The app only plays 7×7 models so far**, and so do `benchmark`
+and `compare`.
+
+If a run stops, start it again with the same options and `--resume`. It carries on from the `.checkpoint.pt` file
+next to the model, which is saved at every progress line, as if it had never stopped. Checkpoints hold
+the recent training states too, so they take a few hundred megabytes. Put trial runs in `training/runs/`, which
+Git ignores.
 
 **`python training/train.py` with no `--out` replaces the model of the current codename.** Use that only to
 ship one.
