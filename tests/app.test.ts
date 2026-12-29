@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildSeededMaze, buildSeededRoutes } from '../scripts/seededMaze';
 import { E, MAZE_SIZE_PRESETS, carveWall, createMazeGrid } from '../src/core/maze';
 import { createRng } from '../src/core/rng';
+import type { RouteCount } from '../src/core/routes';
 import { bfsSolver } from '../src/core/solvers/bfs';
 import { BUILT_IN_MODELS } from '../src/core/solvers/builtInSolver';
 import { createDebugRunExport, serializeDebugRun } from '../src/ui/exportRun';
@@ -274,6 +275,38 @@ describe('Choosing the number of routes in the app', () => {
     pick('#mz-solver-a', 'bfs');
     expect(chosen()).toEqual(['3']);
     expect(window.location.hash).toContain('routes=3');
+  });
+
+  it('follows every setting that is edited in the address of the open page', async () => {
+    let settings = { seed: 'address', size: 'small' as 'small' | 'medium', routes: 1 as RouteCount, solverA: 'astar', solverB: 'bfs' };
+    const address = () => {
+      const { seed, size, routes, solverA, solverB } = settings;
+      return `#seed=${seed}&size=${size}&gen=recursive-dfs&routes=${routes}&solverA=${solverA}&solverB=${solverB}`;
+    };
+    await openApp(address());
+
+    const edits: Partial<typeof settings>[] = [
+      { routes: 3 },
+      { routes: 2 },
+      { seed: 'another' },
+      { size: 'medium' },
+      { solverA: 'bfs' },
+      { solverB: 'astar' },
+      { routes: 1 },
+    ];
+    for (const edit of edits) {
+      settings = { ...settings, ...edit };
+      window.location.hash = address();
+      await new Promise((resolve) => setTimeout(resolve));
+
+      const { routeLengths } = buildSeededRoutes(settings.seed, MAZE_SIZE_PRESETS[settings.size], settings.routes);
+      expect(shortest()).toBe(`${routeLengths.join(' · ')} steps`);
+      expect(chosen()).toEqual([String(settings.routes)]);
+      expect($<HTMLSelectElement>('#mz-solver-a').value).toBe(settings.solverA);
+      expect($<HTMLSelectElement>('#mz-solver-b').value).toBe(settings.solverB);
+      $('#mz-skip-end').click();
+      expect([statusA(), $('#mz-m-status-b').textContent]).toEqual(['Solved', 'Solved']);
+    }
   });
 
   it('says which route an AI mouse took, only once it has arrived', async () => {
