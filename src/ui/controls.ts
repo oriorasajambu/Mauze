@@ -349,7 +349,7 @@ export class Controls {
           <section id="mz-card-solver-arena" class="rounded-xl bg-slate-950/65 border border-slate-800/90 p-3 space-y-2.5">
             <div class="flex items-center justify-between">
               <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Solver Arena</h2>
-              <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer" title="Show the maze the way one mouse knows it">
+              <label id="mz-pov-toggle" class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer" title="Show the maze the way one mouse knows it">
                 <input id="mz-pov" type="checkbox" class="rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500/40 cursor-pointer" />
                 <span>Mouse POV</span>
               </label>
