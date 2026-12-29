@@ -116,8 +116,9 @@ between finished models.** Tuning on those mazes would make them useless for it.
 
 1. Take the next codename and write the model's file with it:
    `python training/trim.py <model> public/models/mauze-ai-<codename>.safetensors --codename <Codename>`.
-2. Add the model at the end of `BUILT_IN_MODELS` in `src/core/solvers/builtInSolver.ts`, with a new solver id. Keep
-   the older models and their files, because links and exported runs name them.
+2. Add the model at the end of `BUILT_IN_MODELS` in `src/core/solvers/builtInSolver.ts`, with a new solver id and a
+   `description` of 3 to 4 lines on how it works, which the app shows behind the **?** in Solver Arena. Keep the older
+   models and their files, because links and exported runs name them.
 3. Run `npm run benchmark`, which rewrites `RESULTS.md`, the same with `-- --routes 2` and `-- --routes 3` for the
    tables with several routes, and then `npm test`.
 4. Mark the codename as shipped in the list above, and update the main README and the version badge in

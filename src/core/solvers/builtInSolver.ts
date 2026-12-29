@@ -10,6 +10,7 @@ export interface BuiltInModel {
   readonly codename: string;
   readonly name: string;
   readonly filename: string;
+  /** How the algorithm works, for the players: 3 to 4 lines in the app's AI pop-up, where every new model needs its own. */
   readonly description: string;
 }
 
@@ -20,14 +21,16 @@ export const BUILT_IN_MODELS: readonly BuiltInModel[] = [
     codename: 'Axion',
     name: 'Mauze AI (Axion)',
     filename: 'mauze-ai-axion.safetensors',
-    description: 'The first Mauze AI, trained on mazes like these. Sees only a 7×7 window.',
+    description:
+      "A small neural network that learned by copying a teacher who knows the whole maze (imitation learning). It sees the 7×7 cells around it and the exit's direction, and scores all four moves.",
   },
   {
     solverId: 'mauze-ai-baryon',
     codename: 'Baryon',
     name: 'Mauze AI (Baryon)',
     filename: 'mauze-ai-baryon.safetensors',
-    description: 'Sees an 11×11 window and also learned from whole runs. Wastes fewer steps than Axion on average.',
+    description:
+      'The same kind of network with a wider view, 11×11 cells. After imitation, it practiced on whole runs and was rewarded for wasting fewer steps (reinforcement learning, PPO). It still has no map.',
   },
   {
     solverId: 'mauze-ai-cypher',
@@ -35,7 +38,7 @@ export const BUILT_IN_MODELS: readonly BuiltInModel[] = [
     name: 'Mauze AI (Cypher)',
     filename: 'mauze-ai-cypher.safetensors',
     description:
-      "Baryon's network with a map. It remembers every cell it has seen, and a fixed rule keeps it out of proven dead ends.",
+      "Baryon's network, unchanged, plus a map of every cell it has seen. A fixed rule closes each branch that the map proves doesn't hold the exit. The network is only asked when more than one way is left.",
   },
 ];
 

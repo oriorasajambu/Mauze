@@ -70,7 +70,8 @@ pick it:
 - **Cypher** has the same network as Baryon, and it also remembers every cell it has seen. A fixed rule, not the
   network, keeps it out of branches that provably don't hold the exit. It wastes the fewest steps of the three.
 
-See [how they score](training/RESULTS.md) against A\* and BFS, and [how they are trained](training/README.md).
+In the app, the **?** in Solver Arena explains how each of them works. See also [how they score](training/RESULTS.md)
+against A\* and BFS, and [how they are trained](training/README.md).
 
 ## Bring your own AI
 
