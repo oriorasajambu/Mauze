@@ -3,6 +3,7 @@ import {
   ACTION_DIM,
   MAUZE_AI_V1,
   MAUZE_AI_V2,
+  MAUZE_AI_V3,
   MODEL_CONTRACTS,
   type ModelContract,
   OBS_HEADER_DIM,
@@ -110,6 +111,10 @@ describe('mauze-ai-v1 Observation/Action Contract & Model Compiler', () => {
     expect(masked!.actionIndex).toBe(1);
     expect(masked!.roundedLogits).toEqual([999, -5.5, 888, 777]);
 
+    // It also keeps to the ways it is given
+    expect(selectMaskedAction(grid, curr, [0, 0, 0, 0], E | S)!.dir).toBe(E);
+    expect(selectMaskedAction(grid, curr, [0, 0, 0, 0], S | W)).toBeNull();
+
     // Sanity check constants
     expect([N, E, S, W]).toEqual([1, 2, 4, 8]);
   });
@@ -198,9 +203,12 @@ describe('Choosing a contract', () => {
       ),
     );
 
-  it('keeps mauze-ai-v1 at 7×7 and gives mauze-ai-v2 a wider window with the same layout', () => {
-    expect(MAUZE_AI_V1).toEqual({ version: 'mauze-ai-v1', windowSize: 7, patchCells: 49, observationDim: 257 });
-    expect(MAUZE_AI_V2).toEqual({ version: 'mauze-ai-v2', windowSize: 11, patchCells: 121, observationDim: 617 });
+  it('widens the window in mauze-ai-v2 and adds the map in mauze-ai-v3', () => {
+    const narrow = { windowSize: 7, patchCells: 49, observationDim: 257 };
+    const wide = { windowSize: 11, patchCells: 121, observationDim: 617 };
+    expect(MAUZE_AI_V1).toEqual({ version: 'mauze-ai-v1', ...narrow, usesMap: false });
+    expect(MAUZE_AI_V2).toEqual({ version: 'mauze-ai-v2', ...wide, usesMap: false });
+    expect(MAUZE_AI_V3).toEqual({ version: 'mauze-ai-v3', ...wide, usesMap: true });
   });
 
   it('shows the same middle in both windows', () => {
@@ -236,7 +244,7 @@ describe('Choosing a contract', () => {
     }
     expect(compileMauzeAiModel(build(MAUZE_AI_V1.observationDim)).contract).toBe(MAUZE_AI_V1);
     expect(() => compileMauzeAiModel(build(257, { contract: 'mauze-ai-v9' }))).toThrow(
-      /Unsupported model contract "mauze-ai-v9".*"mauze-ai-v1" or "mauze-ai-v2"/,
+      /Unsupported model contract "mauze-ai-v9".*"mauze-ai-v1" or "mauze-ai-v2" or "mauze-ai-v3"/,
     );
   });
 
@@ -245,7 +253,10 @@ describe('Choosing a contract', () => {
       /"fc1\.weight" expects 257 features.*mauze-ai-v2 provides 617.*would fit mauze-ai-v1/,
     );
     expect(() => compileMauzeAiModel(build(617))).toThrow(
-      /"fc1\.weight" expects 617 features.*mauze-ai-v1 provides 257.*would fit mauze-ai-v2/,
+      /"fc1\.weight" expects 617 features.*mauze-ai-v1 provides 257.*would fit mauze-ai-v2 or mauze-ai-v3/,
+    );
+    expect(() => compileMauzeAiModel(build(257, { contract: 'mauze-ai-v3' }))).toThrow(
+      /"fc1\.weight" expects 257 features.*mauze-ai-v3 provides 617.*would fit mauze-ai-v1/,
     );
     const badHead = serializeSafetensors(
       [{ name: 'fc1.weight', shape: [5, 617], data: new Float32Array(5 * 617) }],

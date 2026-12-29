@@ -1,7 +1,13 @@
-import { encodeMauzeObservation, selectMaskedAction } from '../ai/contract';
+import {
+  ACTION_DIRECTIONS,
+  type MaskedActionDecision,
+  encodeMauzeObservation,
+  selectMaskedAction,
+} from '../ai/contract';
 import type { CompiledMauzeModel } from '../ai/inference';
+import { MazeMap } from '../ai/mazeMap';
 import type { SolveEvent } from '../events';
-import { neighborIndex } from '../maze';
+import { ALL_WALLS, type DirectionBit, neighborIndex } from '../maze';
 import type { MazeSolverPlugin, SolverRunInput, SolverRunOutput } from './astar';
 
 export type AiTerminationReason = 'solved' | 'loop-detected' | 'step-limit' | 'trapped';
@@ -19,6 +25,7 @@ export interface SafetensorsSolverOptions {
 /**
  * Create a pluggable `MazeSolverPlugin` backed by a compiled `.safetensors` neural policy.
  * Enforces invalid-wall logit masking, a step-limit cap, and directed-edge stagnation loop detection.
+ * If the model's contract asks for a map, it also keeps the mouse out of the ways the map rules out.
  */
 export function createSafetensorsSolverPlugin(
   model: CompiledMauzeModel,
@@ -55,6 +62,7 @@ export function createSafetensorsSolverPlugin(
       const visitCounts = new Uint16Array(totalCells);
       const obsBuffer = new Float32Array(contract.observationDim);
       const logitsBuffer = new Float32Array(4);
+      const map = contract.usesMap ? new MazeMap(maze, start, exit, contract.windowSize) : null;
 
       // Directed edge loop-stagnation trackers (totalCells * 4 directed actions [N, E, S, W]):
       // Records `cellsExplored` when edge (u, dir) was last traversed and how many times in a row
@@ -85,34 +93,45 @@ export function createSafetensorsSolverPlugin(
       });
 
       while (currCell !== exit && stepsTaken < stepCap) {
-        encodeMauzeObservation(
-          {
-            maze,
-            currentCell: currCell,
-            prevCell,
-            exitCell: exit,
-            visitCounts,
-          },
-          contract,
-          obsBuffer,
-        );
+        map?.look(currCell);
+        // The map always leaves a way in a maze without loops. If it ever left none, every open one would count.
+        const allowed = map?.allowedDirections(currCell) || ALL_WALLS;
 
-        const rawLogits = model.forward(obsBuffer, logitsBuffer);
-        const decision = selectMaskedAction(maze, currCell, rawLogits);
+        // With a single way left there is nothing to ask the model. -1 means there is a choice.
+        let actionIndex = ACTION_DIRECTIONS.indexOf(allowed as DirectionBit);
+        let logits: MaskedActionDecision['roundedLogits'] | undefined;
+        if (actionIndex === -1) {
+          encodeMauzeObservation(
+            {
+              maze,
+              currentCell: currCell,
+              prevCell,
+              exitCell: exit,
+              visitCounts,
+            },
+            contract,
+            obsBuffer,
+          );
 
-        if (!decision) {
-          terminationReason = 'trapped';
-          break;
+          const rawLogits = model.forward(obsBuffer, logitsBuffer);
+          const decision = selectMaskedAction(maze, currCell, rawLogits, allowed);
+
+          if (!decision) {
+            terminationReason = 'trapped';
+            break;
+          }
+          actionIndex = decision.actionIndex;
+          logits = decision.roundedLogits;
         }
 
-        const nextCell = neighborIndex(maze, currCell, decision.dir);
+        const nextCell = neighborIndex(maze, currCell, ACTION_DIRECTIONS[actionIndex]);
         if (nextCell === -1) {
           terminationReason = 'trapped';
           break;
         }
 
         // Check directed-edge stagnation loop guardrail before committing infinite cycles
-        const edgeKey = currCell * 4 + decision.actionIndex;
+        const edgeKey = currCell * 4 + actionIndex;
         if (edgeLastExploredCount[edgeKey] === cellsExplored) {
           edgeStagnantRepeats[edgeKey]++;
           if (edgeStagnantRepeats[edgeKey] >= loopThreshold) {
@@ -141,7 +160,7 @@ export function createSafetensorsSolverPlugin(
           from: currCell,
           to: nextCell,
           backtrack: isBacktrack,
-          logits: decision.roundedLogits,
+          ...(logits ? { logits } : {}),
         });
 
         prevCell = currCell;

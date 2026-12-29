@@ -45,7 +45,7 @@ export type SolveEvent =
       to: number;
       /** True when retreating onto a previously visited cell */
       backtrack: boolean;
-      /** Optional per-step action logits [N, E, S, W] for v2/v3 .safetensors AI models */
+      /** The model's action logits [N, E, S, W]. Missing where the map left a single way, so the model was not asked. */
       logits?: [number, number, number, number];
     }
   | {

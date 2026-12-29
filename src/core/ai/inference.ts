@@ -516,8 +516,11 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
           `Input layer "${wt.name}" has transposed shape [${outFeatures}, ${inFeatures}] with bias [${bt.shape.join(', ')}]. SafeTensors/PyTorch Linear weights must have shape [out_features, ${observationDim}].`,
         );
       }
-      const fitting = MODEL_CONTRACTS.find((other) => other.observationDim === inFeatures);
-      const hint = fitting ? ` It would fit ${fitting.version}: name that contract in the file's metadata.` : '';
+      const fitting = MODEL_CONTRACTS.filter((other) => other.observationDim === inFeatures).map(({ version }) => version);
+      const hint =
+        fitting.length > 0
+          ? ` It would fit ${fitting.join(' or ')}: name the contract it was made for in the file's metadata.`
+          : '';
       throw contractError(
         `Input layer "${wt.name}" expects ${inFeatures} features (shape [${wt.shape.join(', ')}]), but ${contract.version} provides ${observationDim} observation features (${OBS_HEADER_DIM} ego header + ${patchShape} local patch).${hint}`,
       );

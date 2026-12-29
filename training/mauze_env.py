@@ -22,7 +22,9 @@ DY = np.array([-1, 0, 1, 0], dtype=np.int64)
 SIZES = {"small": 15, "medium": 31, "big": 61, "massive": 121}
 
 WINDOW = 7  # the default
-CONTRACTS = {7: "mauze-ai-v1", 11: "mauze-ai-v2"}  # by window size, as in src/core/ai/contract.ts
+# By window size, as in src/core/ai/contract.ts. mauze-ai-v3 has the observation of mauze-ai-v2, but the app also keeps
+# a map for it (src/core/ai/mazeMap.ts). There is no copy of that map here, and training for v3 needs one first.
+CONTRACTS = {7: "mauze-ai-v1", 11: "mauze-ai-v2"}
 HEADER_DIM = 12
 LAYERS = 5  # north, east, south and west walls, then visit counts
 ACTION_DIM = 4
