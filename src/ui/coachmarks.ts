@@ -1,5 +1,6 @@
 export const COACHMARKS_STORAGE_KEY = 'mauze:coachmarks';
-export const COACHMARKS_VERSION = 1;
+/** Raise it together with the `addedIn` of a new step. People who finished an older tour then see only that step, once. */
+export const COACHMARKS_VERSION = 2;
 
 export type CoachmarksStatus = 'completed' | 'skipped';
 
@@ -14,6 +15,8 @@ export interface CoachmarkStep {
   title: string;
   body: string;
   note?: string;
+  /** The tour version that brought this step, if not the first */
+  addedIn?: number;
 }
 
 interface StoredCoachmarksState {
@@ -70,6 +73,16 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     mobilePlacement: 'bottom',
     title: 'Solver Arena',
     body: 'Pair Mouse A (sky) and Mouse B (orange) to race classical solvers (A*, BFS) against built-in or custom Mauze AI models—or pick None for a solo run.',
+  },
+  {
+    id: 'mouse-pov',
+    targetSelector: '#mz-pov-toggle',
+    preferredPlacement: 'right',
+    mobilePlacement: 'bottom',
+    title: 'Mouse POV',
+    body: 'Tick Mouse POV to see the maze the way one mouse knows it. Cells it hasn’t seen go dark. With two mice, pick Mouse A or Mouse B to watch. The mice run exactly the same either way.',
+    note: 'The colored frame is what an AI mouse sees right now. A* and BFS only know the cells they have explored.',
+    addedIn: 2,
   },
   {
     id: 'release-mice',
@@ -129,11 +142,12 @@ const VIEWPORT_MARGIN = 12;
 const SETTLE_DURATION_MS = 380;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-let seenThisSession = false;
+/** What was last stored, in case the browser blocks or loses its storage */
+let sessionState: StoredCoachmarksState | null = null;
 
 /** Reset in-memory fallback flag (intended for tests). */
 export function resetCoachmarksSessionFlag(): void {
-  seenThisSession = false;
+  sessionState = null;
 }
 
 /** True only when the user landed without any URL hash state (bare visit). */
@@ -146,32 +160,35 @@ function isValidStoredState(value: unknown): value is StoredCoachmarksState {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Record<string, unknown>;
   return (
-    candidate.version === COACHMARKS_VERSION &&
+    Number.isInteger(candidate.version) &&
+    (candidate.version as number) >= 1 &&
     (candidate.status === 'completed' || candidate.status === 'skipped')
   );
 }
 
-export function hasSeenCoachmarks(): boolean {
-  if (seenThisSession) return true;
-  if (typeof window === 'undefined') return false;
+/** Which tour this person last closed and how, or null if they never saw one. */
+function readStoredState(): StoredCoachmarksState | null {
+  if (sessionState) return sessionState;
+  if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(COACHMARKS_STORAGE_KEY);
-    if (!raw) return false;
-    const parsed: unknown = JSON.parse(raw);
-    return isValidStoredState(parsed);
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(COACHMARKS_STORAGE_KEY) ?? 'null');
+    return isValidStoredState(parsed) ? parsed : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
+export function hasSeenCoachmarks(): boolean {
+  return readStoredState() !== null;
+}
+
 export function markCoachmarksSeen(status: CoachmarksStatus): void {
-  seenThisSession = true;
+  sessionState = { version: COACHMARKS_VERSION, status };
   if (typeof window === 'undefined') return;
   try {
-    const payload: StoredCoachmarksState = { version: COACHMARKS_VERSION, status };
-    window.localStorage.setItem(COACHMARKS_STORAGE_KEY, JSON.stringify(payload));
+    window.localStorage.setItem(COACHMARKS_STORAGE_KEY, JSON.stringify(sessionState));
   } catch {
-    // Storage may be disabled or full; in-memory seenThisSession still guards this session.
+    // Storage may be disabled or full; in-memory sessionState still guards this session.
   }
 }
 
@@ -325,6 +342,8 @@ export class Coachmarks {
   private readonly backBtn: HTMLButtonElement;
   private readonly nextBtn: HTMLButtonElement;
 
+  /** The steps of the open tour: all of them, or only the ones added since the last tour */
+  private offeredSteps: readonly CoachmarkStep[] = [];
   private activeIndices: number[] = [];
   private currentPos = 0;
   private open = false;
@@ -479,7 +498,15 @@ export class Coachmarks {
   }
 
   shouldAutoStart(): boolean {
-    return !hasSeenCoachmarks();
+    return this.getUnseenSteps().length > 0;
+  }
+
+  /** Every step on a first visit, the ones added since for someone who finished the tour, none after a skip. */
+  private getUnseenSteps(): readonly CoachmarkStep[] {
+    const seen = readStoredState();
+    if (!seen) return this.steps;
+    if (seen.status === 'skipped') return [];
+    return this.steps.filter(({ addedIn = 1 }) => addedIn > seen.version);
   }
 
   isOpen(): boolean {
@@ -502,6 +529,7 @@ export class Coachmarks {
   start(initialIndex = 0, options: CoachmarksStartOptions = {}): boolean {
     if (!this.root.isConnected || this.isBlocked()) return false;
 
+    this.offeredSteps = options.autoStarted ? this.getUnseenSteps() : this.steps;
     const indices = this.computeVisibleStepIndices();
     if (indices.length === 0) return false;
 
@@ -576,7 +604,7 @@ export class Coachmarks {
   private computeVisibleStepIndices(): number[] {
     const result: number[] = [];
     for (let i = 0; i < this.steps.length; i++) {
-      if (this.resolveTarget(this.steps[i])) {
+      if (this.offeredSteps.includes(this.steps[i]) && this.resolveTarget(this.steps[i])) {
         result.push(i);
       }
     }
@@ -628,7 +656,9 @@ export class Coachmarks {
     const isFirst = this.currentPos === 0;
     const isLast = this.currentPos === total - 1;
 
-    this.stepBadge.textContent = `Step ${this.currentPos + 1} of ${total}`;
+    const isOnlyNews = this.offeredSteps.length < this.steps.length;
+
+    this.stepBadge.textContent = isOnlyNews ? 'New' : `Step ${this.currentPos + 1} of ${total}`;
     this.titleEl.textContent = step.title;
     this.bodyEl.textContent = step.body;
 
@@ -652,6 +682,10 @@ export class Coachmarks {
       this.progressDots.appendChild(dot);
     }
 
+    // A single step has nothing to go back to or to skip, so Done is its only button.
+    this.progressDots.classList.toggle('invisible', total === 1);
+    this.skipBtn.classList.toggle('invisible', total === 1);
+    this.backBtn.classList.toggle('invisible', total === 1);
     this.backBtn.disabled = isFirst;
     this.nextBtn.textContent = isLast ? 'Done' : 'Next';
 
@@ -802,7 +836,9 @@ export class Coachmarks {
   }
 
   private getFocusableButtons(): HTMLButtonElement[] {
-    return [this.closeBtn, this.skipBtn, this.backBtn, this.nextBtn].filter((btn) => !btn.disabled);
+    return [this.closeBtn, this.skipBtn, this.backBtn, this.nextBtn].filter(
+      (btn) => !btn.disabled && !btn.classList.contains('invisible'),
+    );
   }
 
   private focusInitialButton(): void {
