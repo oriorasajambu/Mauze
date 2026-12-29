@@ -744,7 +744,8 @@ function bootstrap(): void {
     const mazeChanged =
       nextState.seed !== currentUrlState.seed ||
       nextState.size !== currentUrlState.size ||
-      nextState.gen !== currentUrlState.gen;
+      nextState.gen !== currentUrlState.gen ||
+      nextState.routes !== currentUrlState.routes;
     const sizeChanged = nextState.size !== currentUrlState.size;
 
     currentUrlState = nextState;
