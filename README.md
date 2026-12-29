@@ -11,7 +11,7 @@ Everything runs on the page. There is no server, and nothing you upload leaves y
 
 - **Build a maze** in four sizes: Small (15×15), Medium (31×31, the default), Big (61×61) and Massive
   (121×121). Type a seed to get the same maze again, and turn on Animate Carve to watch it being dug.
-- **Choose 1, 2 or 3 routes to the exit.** Each one has its own length. See [below](#several-routes).
+- **Choose 1, 2 or 3 routes to the exit.** Each one has its own length and color. See [below](#several-routes).
 - **Race two mice, or send one alone.** The built-in solvers are A\* (Manhattan distance),
   breadth-first search (BFS) and [Mauze AI](#mauze-ai).
 - **Compare them live:** steps taken, cells explored, backtracks, optimal ratio, route taken and solve time.
@@ -49,7 +49,11 @@ With 2 or 3 routes, one or two walls of the same maze are opened, and the exit m
 route is at least 15% longer than the next faster one, and the slowest is at most 1.5 times as long as the fastest. The
 same seed always gives the same routes. The fastest one is shorter than the single route would be, so runs are shorter too.
 
-The panel lists the length of every route, and *Route taken* says which one a mouse ended up on, with 1 for the fastest.
+Every route is drawn in the maze as soon as it is ready, so you know the answer before a mouse moves: green for the
+shortest, red for the longest and orange for the one in between. Where routes share a passage, their colors take turns.
+They fade once the mice run, and in Mouse POV only the parts that the mouse has seen are drawn.
+
+The panel lists the length of every route in the same colors, and *Route taken* says which one a mouse ended up on, with 1 for the fastest.
 *Optimal ratio* always compares with the fastest. A\* and BFS always find it. An AI mouse walks to the first way in that
 it finds, so it often ends up on a slower one: see the scores with [2 routes](training/RESULTS-2-ROUTES.md) and with
 [3 routes](training/RESULTS-3-ROUTES.md).

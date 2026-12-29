@@ -1,4 +1,5 @@
 import { type DirectionBit, E, type MazeGrid, N, S, W } from '../core/maze';
+import { ROUTE_LOOKS, type RouteCount } from '../core/routes';
 import type { Camera } from '../engine/camera';
 import type { MouseTrackState, RunnerSnapshot } from '../engine/runner';
 
@@ -37,6 +38,44 @@ const MOUSE_COLORS = {
   },
 };
 
+const TRAIL_EDGE_COLOR = 'rgba(2, 6, 23, 0.85)';
+
+/** A stretch of the maze that the same routes share, or that one has to itself */
+interface RouteStretch {
+  cells: number[];
+  /** How many steps from the start its first cell is, so that dashes keep their place when only a part is drawn */
+  firstStep: number;
+  colors: string[];
+}
+
+function splitIntoStretches(routes: readonly number[][]): RouteStretch[] {
+  const looks = ROUTE_LOOKS[routes.length as RouteCount];
+  const passageOf = (a: number, b: number) => `${Math.min(a, b)}-${Math.max(a, b)}`;
+  const users = new Map<string, number[]>();
+  routes.forEach((cells, route) => {
+    for (let i = 1; i < cells.length; i++) {
+      const passage = passageOf(cells[i - 1], cells[i]);
+      users.set(passage, [...(users.get(passage) ?? []), route]);
+    }
+  });
+
+  const stretches: RouteStretch[] = [];
+  routes.forEach((cells, route) => {
+    let lastSharing = '';
+    for (let i = 1; i < cells.length; i++) {
+      const sharing = users.get(passageOf(cells[i - 1], cells[i]))!;
+      const isDrawnHere = sharing[0] === route; // Otherwise a faster route has it already
+      if (isDrawnHere && sharing.join() !== lastSharing) {
+        stretches.push({ cells: [cells[i - 1]], firstStep: i - 1, colors: sharing.map((user) => looks[user].color) });
+      }
+      if (isDrawnHere) stretches[stretches.length - 1].cells.push(cells[i]);
+      lastSharing = isDrawnHere ? sharing.join() : '';
+    }
+  });
+  // Shared ones first, so that the round ends of the others cover theirs
+  return stretches.sort((a, b) => b.colors.length - a.colors.length);
+}
+
 function directionToAngle(dir: DirectionBit): number {
   switch (dir) {
     case E:
@@ -55,6 +94,13 @@ function directionToAngle(dir: DirectionBit): number {
  * split translucent trails for up to 2 mice, Start/Exit beacons, and vector mouse sprites.
  */
 export class OverlayLayer {
+  private routeStretches: RouteStretch[] = [];
+
+  /** The routes to draw under the mice, fastest first. */
+  setRoutes(routes: readonly number[][]): void {
+    this.routeStretches = splitIntoStretches(routes);
+  }
+
   /** With a `watched` mouse, only that one is drawn, with a frame around what it sees right now. */
   render(
     ctx: CanvasRenderingContext2D,
@@ -111,7 +157,11 @@ export class OverlayLayer {
     // 4. Exploration frontiers (animated pulse)
     this.drawFrontiers(ctx, width, cellSize, mice, nowMs);
 
-    // 5. Split translucent trails
+    // 5. The routes to the exit. In a mouse's view, only the parts that it has seen.
+    const hasRunBegun = trackA.cursor > 0 || (trackB !== null && trackB.cursor > 0);
+    this.drawRoutes(ctx, width, cellSize, camera.getState().zoom, hasRunBegun, watched?.seen ?? null);
+
+    // 6. Split translucent trails
     mice.forEach(({ slot, cursor, activeTrail }, i) => {
       if (cursor === 0) return;
       const laneOffset = isDual ? cellSize * (i === 0 ? -0.135 : 0.135) : 0;
@@ -121,11 +171,11 @@ export class OverlayLayer {
 
     if (watched) this.drawViewFrame(ctx, snapshot.workingMaze, cellSize, camera.getState().zoom, watched);
 
-    // 6. Start & Exit Markers
+    // 7. Start & Exit Markers
     this.drawStartMarker(ctx, width, cellSize, snapshot.startIndex);
     this.drawExitMarker(ctx, width, cellSize, snapshot.exitIndex, nowMs);
 
-    // 7. Mouse Sprites (offset side-by-side if sharing the same cell)
+    // 8. Mouse Sprites (offset side-by-side if sharing the same cell)
     const sameCell = isDual && mice[0].currentCell === mice[1].currentCell;
     mice.forEach(({ slot, currentCell, facing }, i) => {
       const offsetX = sameCell ? cellSize * (i === 0 ? -0.15 : 0.15) : 0;
@@ -211,6 +261,43 @@ export class OverlayLayer {
     ctx.strokeRect(left, top, right - left, bottom - top);
   }
 
+  /** A stretch that several routes share gets dashes of each color in turn. */
+  private drawRoutes(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    cellSize: number,
+    zoom: number,
+    isBackdrop: boolean,
+    seen: Uint8Array | null,
+  ): void {
+    const dash = Math.max(cellSize * 0.5, 4 / zoom); // Still visible with all of a Massive maze on screen
+    ctx.save();
+    ctx.globalAlpha = isBackdrop ? 0.5 : 1; // Once the mice run, their trails come first
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(cellSize * 0.42, 1.5 / zoom);
+
+    for (const { cells, firstStep, colors } of this.routeStretches) {
+      const isShared = colors.length > 1;
+      ctx.lineCap = isShared ? 'butt' : 'round';
+
+      let from = 0;
+      for (let to = 0; to <= cells.length; to++) {
+        if (to < cells.length && (!seen || seen[cells[to]] === 1)) continue;
+        if (to - from > 1) {
+          this.tracePath(ctx, width, cellSize, cells.slice(from, to));
+          colors.forEach((color, turn) => {
+            ctx.setLineDash(isShared ? [dash, dash * (colors.length - 1)] : []);
+            ctx.lineDashOffset = (firstStep + from) * cellSize - turn * dash;
+            ctx.strokeStyle = color;
+            ctx.stroke();
+          });
+        }
+        from = to + 1;
+      }
+    }
+    ctx.restore();
+  }
+
   private drawTrail(
     ctx: CanvasRenderingContext2D,
     width: number,
@@ -223,33 +310,36 @@ export class OverlayLayer {
   ): void {
     if (path.length < 2) return;
 
-    const half = cellSize * 0.5 + laneOffset;
-
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.beginPath();
-
-    const first = path[0];
-    const fx = first % width;
-    const fy = (first - fx) / width;
-    ctx.moveTo(fx * cellSize + half, fy * cellSize + half);
-
-    for (let i = 1; i < path.length; i++) {
-      const idx = path[i];
-      const cx = idx % width;
-      const cy = (idx - cx) / width;
-      ctx.lineTo(cx * cellSize + half, cy * cellSize + half);
-    }
+    this.tracePath(ctx, width, cellSize, path, laneOffset);
 
     // Translucent outer halo
     ctx.strokeStyle = glowColor;
     ctx.lineWidth = cellSize * (isDual ? 0.26 : 0.34);
     ctx.stroke();
 
+    // Dark edge, which sets the trail apart from a route in a similar color
+    const coreWidth = cellSize * (isDual ? 0.13 : 0.17);
+    ctx.strokeStyle = TRAIL_EDGE_COLOR;
+    ctx.lineWidth = coreWidth + cellSize * 0.09;
+    ctx.stroke();
+
     // Crisp translucent core lane
     ctx.strokeStyle = coreColor;
-    ctx.lineWidth = cellSize * (isDual ? 0.13 : 0.17);
+    ctx.lineWidth = coreWidth;
     ctx.stroke();
+  }
+
+  /** Begin a line through the middle of every cell on `path`, or `offset` right of and below it. */
+  private tracePath(ctx: CanvasRenderingContext2D, width: number, cellSize: number, path: readonly number[], offset = 0): void {
+    const half = cellSize * 0.5 + offset;
+    ctx.beginPath();
+    path.forEach((cell, i) => {
+      const x = cell % width;
+      const y = (cell - x) / width;
+      ctx[i === 0 ? 'moveTo' : 'lineTo'](x * cellSize + half, y * cellSize + half);
+    });
   }
 
   private drawStartMarker(

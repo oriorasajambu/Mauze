@@ -235,6 +235,7 @@ describe('Choosing the number of routes in the app', () => {
       .map((button) => button.textContent);
   const shortest = () => $('#mz-optimal-len').textContent;
   const routesTaken = () => [$('#mz-m-route-a').textContent, $('#mz-m-route-b').textContent];
+  const legend = () => $('#mz-legend-routes').textContent;
   const oneRoute = '#seed=routes&size=small&gen=recursive-dfs&solverA=astar&solverB=bfs';
 
   it('opens an old link with one route, and the same maze again after trying more', async () => {
@@ -245,6 +246,7 @@ describe('Choosing the number of routes in the app', () => {
     const { shortestPathLength } = buildSeededMaze('routes', MAZE_SIZE_PRESETS.small);
     expect(shortest()).toBe(`${shortestPathLength} steps`);
     expect($('#mz-route-lengths-label').textContent).toBe('Shortest Path');
+    expect(legend()).toBe('Shortest');
     expect($('#mz-route-taken-row').classList.contains('hidden')).toBe(true);
 
     for (const count of [2, 3] as const) {
@@ -255,6 +257,7 @@ describe('Choosing the number of routes in the app', () => {
       const { routeLengths } = buildSeededRoutes('routes', MAZE_SIZE_PRESETS.small, count);
       expect(shortest()).toBe(`${routeLengths.join(' · ')} steps`);
       expect($('#mz-route-lengths-label').textContent).toBe('Routes');
+      expect(legend()).toBe(count === 2 ? 'ShortestLongest' : 'ShortestMiddleLongest');
       expect($('#mz-route-taken-row').classList.contains('hidden')).toBe(false);
       expect(routesTaken()).toEqual(['—', '—']);
 
@@ -307,6 +310,19 @@ describe('Choosing the number of routes in the app', () => {
       $('#mz-skip-end').click();
       expect([statusA(), $('#mz-m-status-b').textContent]).toEqual(['Solved', 'Solved']);
     }
+  });
+
+  it('draws the routes of the maze on screen, before any mouse moves', async () => {
+    await openApp(oneRoute);
+    const { OverlayLayer } = await import('../src/render/overlayLayer');
+    const setRoutes = vi.spyOn(OverlayLayer.prototype, 'setRoutes');
+    for (const count of [3, 2, 1] as const) {
+      routeButton(count).click();
+      const { routeLengths } = buildSeededRoutes('routes', MAZE_SIZE_PRESETS.small, count);
+      expect(setRoutes.mock.lastCall![0].map((route) => route.length - 1)).toEqual(routeLengths);
+    }
+    chooseFile('#mz-import-input', new File([recordedRun()], 'run.json', { type: 'application/json' }));
+    await vi.waitFor(() => expect(setRoutes.mock.lastCall![0]).toEqual([Array.from({ length: 15 }, (_, cell) => cell)]));
   });
 
   it('says which route an AI mouse took, only once it has arrived', async () => {

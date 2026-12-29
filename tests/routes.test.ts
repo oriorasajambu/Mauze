@@ -7,12 +7,14 @@ import {
   type MazeSizeKey,
   carveBetween,
   computeBfsDistances,
+  createMazeGrid,
   directionBetween,
   getAccessibleNeighbors,
+  hasWallByIndex,
   openPassageCount,
 } from '../src/core/maze';
 import { recursiveDfsGenerator } from '../src/core/generators/recursiveDfs';
-import { MAX_ROUTE_SPREAD, MIN_ROUTE_GAP, routeTaken, withOpenings } from '../src/core/routes';
+import { MAX_ROUTE_SPREAD, MIN_ROUTE_GAP, ROUTE_COUNTS, findRoutes, routeTaken, withOpenings } from '../src/core/routes';
 import { createRng } from '../src/core/rng';
 import { solverRegistry } from '../src/core/solvers/registry';
 import { Runner } from '../src/engine/runner';
@@ -102,6 +104,37 @@ describe.each([2, 3] as const)('Mazes with %i routes', (count) => {
     ];
     for (const seed of seedsOf(preset.key).slice(0, 10)) {
       expect(pick(buildSeededRoutes(seed, preset, count))).toEqual(pick(buildSeededRoutes(seed, preset, count)));
+    }
+  });
+});
+
+describe('Finding the routes to draw', () => {
+  it.each(Object.values(MAZE_SIZE_PRESETS))('finds every route of $label mazes', (preset) => {
+    for (const count of ROUTE_COUNTS) {
+      for (let i = 0; i < (preset.width > 100 ? 5 : 40); i++) {
+        const { maze, start, exit, routeLengths } = buildSeededRoutes(`draw-${preset.key}-${i}`, preset, count);
+        const wallsBefore = maze.walls.slice();
+        const routes = findRoutes(maze, start, exit, routeLengths);
+        expect(routes.map((route) => route.length - 1)).toEqual(routeLengths);
+        for (const route of routes) {
+          expect([route[0], route[route.length - 1]]).toEqual([start, exit]);
+          expect(new Set(route).size).toBe(route.length);
+          for (let step = 1; step < route.length; step++) {
+            const dir = directionBetween(maze.width, route[step - 1], route[step]);
+            expect(dir !== null && !hasWallByIndex(maze, route[step - 1], dir)).toBe(true);
+          }
+        }
+        expect(maze.walls).toEqual(wallsBefore);
+      }
+    }
+  });
+
+  it('settles for the fastest route in a maze made by hand that has others', () => {
+    const maze = createMazeGrid(30, 30);
+    maze.walls.fill(0); // No walls at all, so countless routes
+    for (const routeLengths of [[58], [58, 70], [58, 70, 82]]) {
+      const routes = findRoutes(maze, 0, 899, routeLengths);
+      expect(routes.map((route) => route.length - 1)).toEqual([58]);
     }
   });
 });

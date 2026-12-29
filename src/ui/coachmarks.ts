@@ -115,7 +115,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'inset',
     mobilePlacement: 'inset',
     title: 'Maze Canvas',
-    body: 'Green dot is Start, amber square is Exit (a far dead end, or a spot with two ways in when there are 2 or 3 routes), and sky/orange dots are Mice A & B. Scroll to zoom, drag to pan, press F (or Fit View) to reset, and hover any cell for coordinates.',
+    body: 'Green dot is Start, amber square is Exit (a far dead end, or a spot with two ways in when there are 2 or 3 routes), and sky/orange dots are Mice A & B. The green line is the shortest route; with more routes, red is the longest and orange the one between. Scroll to zoom, drag to pan, press F (or Fit View) to reset, and hover any cell for coordinates.',
   },
   {
     id: 'ai-contract',
