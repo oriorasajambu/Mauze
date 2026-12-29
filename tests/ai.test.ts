@@ -363,6 +363,7 @@ describe('AI vs. Default Solver Arena, Guardrails & JSON Debug Export', () => {
       startIndex: start,
       exitIndex: exit.exitIndex,
       shortestPathLength: exit.shortestPathLength,
+      routeLengths: [exit.shortestPathLength],
       solverA: aiRun,
       solverB: astarRun,
     });

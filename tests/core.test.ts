@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { buildSeededRoutes } from '../scripts/seededMaze';
 import { generatorRegistry } from '../src/core/generators/registry';
 import {
   ALL_WALLS,
@@ -194,6 +196,7 @@ describe('Solvers (A* h*1.001 & BFS), Runner, URL Hash, and JSON Export/Import',
       startIndex: start,
       exitIndex: exit.exitIndex,
       shortestPathLength: exit.shortestPathLength,
+      routeLengths: [exit.shortestPathLength],
       solverA: astar,
       solverB: bfs,
     });
@@ -220,6 +223,7 @@ describe('Solvers (A* h*1.001 & BFS), Runner, URL Hash, and JSON Export/Import',
       seed: 'abc12345',
       size: 'massive',
       gen: 'recursive-dfs',
+      routes: 3,
       solverA: 'astar',
       solverB: 'none',
     });
@@ -228,8 +232,67 @@ describe('Solvers (A* h*1.001 & BFS), Runner, URL Hash, and JSON Export/Import',
       seed: 'abc12345',
       size: 'massive',
       gen: 'recursive-dfs',
+      routes: 3,
       solverA: 'astar',
       solverB: 'none',
     });
+  });
+
+  it('gives a link without a usable number of routes one route, and leaves such links as they were', () => {
+    const oldLink = '#seed=abc12345&size=big&gen=recursive-dfs&solverA=astar&solverB=bfs';
+    expect(parseHashString(oldLink).routes).toBe(1);
+    expect(serializeHashState(parseHashString(oldLink))).toBe(oldLink);
+    for (const routes of ['1', '0', '4', '-2', '2.5', '02', 'three', '']) {
+      expect(parseHashString(`${oldLink}&routes=${routes}`).routes, routes).toBe(1);
+    }
+    expect(parseHashString(`${oldLink}&routes=2`).routes).toBe(2);
+  });
+});
+
+describe('Exported runs', () => {
+  const { maze, start, exit, shortestPathLength, routeLengths, rng } = buildSeededRoutes('export', MAZE_SIZE_PRESETS.small, 3);
+  const solverA = solverRegistry.get('astar').solve({ maze, start, exit, shortestPathLength, rng });
+  const exported = createDebugRunExport({
+    seed: 'export',
+    sizePreset: 'small',
+    generatorId: 'recursive-dfs',
+    generatorName: 'DFS',
+    maze,
+    startIndex: start,
+    exitIndex: exit,
+    shortestPathLength,
+    routeLengths,
+    solverA,
+    solverB: null,
+  });
+  const reread = (changes: object) => parseDebugRunJson(JSON.stringify({ ...exported, ...changes }));
+
+  it('carry the length of every route', () => {
+    expect(exported.schemaVersion).toBe(2);
+    expect(reread({}).routeLengths).toEqual(routeLengths);
+  });
+
+  it('of version 1 still open, with one route', () => {
+    // Exported by the app before version 2.
+    const file = readFileSync('tests/fixtures/runVersion1.json', 'utf8');
+    expect(JSON.parse(file).schemaVersion).toBe(1);
+    const { shortestPathLength: shortest, routeLengths: lengths, solverA: run } = parseDebugRunJson(file);
+    expect(lengths).toEqual([shortest]);
+    expect(run.metrics.solved).toBe(true);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['not a list', 12],
+    ['empty', []],
+    ['too many', [shortestPathLength, 100, 200, 300]],
+    ['not starting at the shortest', routeLengths.slice(1)],
+    ['out of order', [routeLengths[0], routeLengths[2], routeLengths[1]]],
+  ])('are refused when their route lengths are %s', (_, lengths) => {
+    expect(() => reread({ routeLengths: lengths })).toThrow('Invalid routeLengths');
+  });
+
+  it('of a newer version are refused', () => {
+    expect(() => reread({ schemaVersion: 3 })).toThrow('Unsupported schemaVersion "3"');
   });
 });

@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { E, carveWall, createMazeGrid } from '../src/core/maze';
+import { buildSeededMaze, buildSeededRoutes } from '../scripts/seededMaze';
+import { E, MAZE_SIZE_PRESETS, carveWall, createMazeGrid } from '../src/core/maze';
 import { createRng } from '../src/core/rng';
 import { bfsSolver } from '../src/core/solvers/bfs';
 import { BUILT_IN_MODELS } from '../src/core/solvers/builtInSolver';
@@ -44,6 +45,7 @@ function recordedRun(): string {
       startIndex,
       exitIndex,
       shortestPathLength,
+      routeLengths: [shortestPathLength],
       solverA,
       solverB: null,
     }),
@@ -78,19 +80,19 @@ async function openApp(hash: string) {
   return requests;
 }
 
+beforeEach(() => {
+  // happy-dom has no canvas drawing; every call and property on this stand-in is accepted.
+  const context: object = new Proxy(() => context, { get: () => context, set: () => true });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
+  vi.stubGlobal('requestAnimationFrame', () => 0);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 describe('Picking Mauze AI in the app', () => {
-  beforeEach(() => {
-    // happy-dom has no canvas drawing; every call and property on this stand-in is accepted.
-    const context: object = new Proxy(() => context, { get: () => context, set: () => true });
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
-    vi.stubGlobal('requestAnimationFrame', () => 0);
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
-
   it('downloads nothing until it is picked, shows progress, then solves', async () => {
     const requests = await openApp('#seed=ui&size=small&solverA=astar&solverB=bfs');
     expect(requests).toHaveLength(0);
@@ -221,5 +223,78 @@ describe('Picking Mauze AI in the app', () => {
     await vi.waitFor(() => expect(loadingRow().classList.contains('hidden')).toBe(true));
     $('#mz-skip-end').click();
     expect(statusA()).toBe('Solved');
+  });
+});
+
+describe('Choosing the number of routes in the app', () => {
+  const routeButton = (count: number) => [...document.querySelectorAll<HTMLElement>('#mz-routes button')][count - 1];
+  const chosen = () =>
+    [...document.querySelectorAll('#mz-routes button')]
+      .filter((button) => button.getAttribute('aria-pressed') === 'true')
+      .map((button) => button.textContent);
+  const shortest = () => $('#mz-optimal-len').textContent;
+  const oneRoute = '#seed=routes&size=small&gen=recursive-dfs&solverA=astar&solverB=bfs';
+
+  it('opens an old link with one route, and the same maze again after trying more', async () => {
+    await openApp(oneRoute);
+    expect(chosen()).toEqual(['1']);
+    expect(window.location.hash).toBe(oneRoute);
+    expect($('#mz-legend-exit').textContent).toBe('Exit (Top 10% Farthest)');
+    const { shortestPathLength } = buildSeededMaze('routes', MAZE_SIZE_PRESETS.small);
+    expect(shortest()).toBe(`${shortestPathLength} steps`);
+
+    for (const count of [2, 3] as const) {
+      routeButton(count).click();
+      expect(chosen()).toEqual([String(count)]);
+      expect(window.location.hash).toContain(`seed=routes&size=small&gen=recursive-dfs&routes=${count}&`);
+      expect($('#mz-legend-exit').textContent).toBe('Exit (Two Ways In)');
+      const { routeLengths } = buildSeededRoutes('routes', MAZE_SIZE_PRESETS.small, count);
+      expect(shortest()).toBe(`${routeLengths[0]} steps`);
+      $('#mz-skip-end').click();
+      expect([statusA(), $('#mz-m-status-b').textContent]).toEqual(['Solved', 'Solved']);
+    }
+
+    routeButton(1).click();
+    expect(window.location.hash).toBe(oneRoute);
+    expect(shortest()).toBe(`${shortestPathLength} steps`);
+  });
+
+  it('opens a shared link with three routes, and keeps the choice for a new maze and another mouse', async () => {
+    await openApp('#seed=shared&size=small&routes=3&solverA=astar&solverB=none');
+    expect(chosen()).toEqual(['3']);
+    $('#mz-new-maze').click();
+    pick('#mz-solver-a', 'bfs');
+    expect(chosen()).toEqual(['3']);
+    expect(window.location.hash).toContain('routes=3');
+  });
+
+  it('shows the routes of an imported run, and one route for a file from before there were more', async () => {
+    await openApp('#seed=before&size=small&routes=2&solverA=astar&solverB=none');
+    const old = readFileSync('tests/fixtures/runVersion1.json', 'utf8');
+    chooseFile('#mz-import-input', new File([old], 'old.json', { type: 'application/json' }));
+    await vi.waitFor(() => expect($('#mz-toast').textContent).toContain('Imported "old.json"'));
+    expect(chosen()).toEqual(['1']);
+    expect(window.location.hash).not.toContain('routes');
+
+    const { maze, start, exit, shortestPathLength, routeLengths, rng } = buildSeededRoutes('three', MAZE_SIZE_PRESETS.small, 3);
+    const run = serializeDebugRun(
+      createDebugRunExport({
+        seed: 'three',
+        sizePreset: 'small',
+        generatorId: 'recursive-dfs',
+        generatorName: 'DFS',
+        maze,
+        startIndex: start,
+        exitIndex: exit,
+        shortestPathLength,
+        routeLengths,
+        solverA: bfsSolver.solve({ maze, start, exit, shortestPathLength, rng }),
+        solverB: null,
+      }),
+    );
+    chooseFile('#mz-import-input', new File([run], 'new.json', { type: 'application/json' }));
+    await vi.waitFor(() => expect($('#mz-toast').textContent).toContain('Imported "new.json"'));
+    expect(chosen()).toEqual(['3']);
+    expect(window.location.hash).toContain('seed=three&size=small&gen=recursive-dfs&routes=3');
   });
 });

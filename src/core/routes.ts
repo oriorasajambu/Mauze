@@ -1,3 +1,4 @@
+import type { CarveEvent } from './events';
 import {
   DIRECTIONS,
   E,
@@ -5,6 +6,7 @@ import {
   S,
   carveBetween,
   computeBfsDistances,
+  directionBetween,
   hasWallByIndex,
   isDeadEnd,
   neighborIndex,
@@ -14,6 +16,9 @@ import type { Rng } from './rng';
 
 /** How many ways lead from the start to the exit. A generated maze has one. */
 export type RouteCount = 1 | 2 | 3;
+
+export const ROUTE_COUNTS: readonly RouteCount[] = [1, 2, 3];
+export const DEFAULT_ROUTE_COUNT: RouteCount = 1;
 
 /** Every route is at least this many times as long as the next faster one. */
 export const MIN_ROUTE_GAP = 1.15;
@@ -85,6 +90,14 @@ export function addRoutes(maze: MazeGrid, start: number, count: 2 | 3, rng: Rng)
     }
   }
   throw new Error(`No start in this ${maze.width}x${maze.height} maze has an exit with several routes.`);
+}
+
+/** The recording of a maze being carved, with the openings that `addRoutes` made as its last steps. */
+export function withOpenings(events: readonly CarveEvent[], width: number, opened: AddedRoutes['opened']): CarveEvent[] {
+  const openings = opened.map(([from, to]): CarveEvent => ({ type: 'carve', from, to, dir: directionBetween(width, from, to)! }));
+  return events.flatMap((event) =>
+    event.type === 'complete' ? [...openings, { ...event, carvedEdges: event.carvedEdges + openings.length }] : [event],
+  );
 }
 
 function areWellSpread(lengths: readonly number[]): boolean {

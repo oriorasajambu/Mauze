@@ -7,9 +7,11 @@ import {
   computeBfsDistances,
   toCoords,
 } from '../core/maze';
+import { ROUTE_COUNTS } from '../core/routes';
 import type { SolverMetrics, SolverRunOutput } from '../core/solvers/registry';
 
-export const RUN_SCHEMA_VERSION = 1 as const;
+/** Version 2 added `routeLengths`. Files of version 1 can still be read, and always have one route. */
+export const RUN_SCHEMA_VERSION = 2 as const;
 
 export interface CellCoordRecord {
   index: number;
@@ -44,6 +46,8 @@ export interface ExportedDebugRun {
   start: CellCoordRecord;
   exit: CellCoordRecord;
   shortestPathLength: number;
+  /** The length of every route from start to exit, fastest first */
+  routeLengths: number[];
   wallGridBase64: string;
   solvers: {
     solverA: ExportedSolverBundle;
@@ -61,6 +65,7 @@ export interface BuildExportInput {
   startIndex: number;
   exitIndex: number;
   shortestPathLength: number;
+  routeLengths: number[];
   solverA: SolverRunOutput;
   solverAConfig?: Record<string, number | string | boolean>;
   solverB: SolverRunOutput | null;
@@ -74,6 +79,7 @@ export interface ImportedDebugSession {
   startIndex: number;
   exitIndex: number;
   shortestPathLength: number;
+  routeLengths: number[];
   distancesFromStart: Int32Array;
   solverA: SolverRunOutput;
   solverB: SolverRunOutput | null;
@@ -202,6 +208,7 @@ export function createDebugRunExport(input: BuildExportInput): ExportedDebugRun 
       y: exitCoords.y,
     },
     shortestPathLength: input.shortestPathLength,
+    routeLengths: input.routeLengths,
     wallGridBase64: uint8ArrayToBase64(input.maze.walls),
     solvers: {
       solverA: toSolverBundle(input.solverA, input.solverAConfig),
@@ -212,6 +219,15 @@ export function createDebugRunExport(input: BuildExportInput): ExportedDebugRun 
 
 export function serializeDebugRun(bundle: ExportedDebugRun): string {
   return JSON.stringify(bundle, null, 2);
+}
+
+function areRouteLengths(value: unknown, shortest: number): value is number[] {
+  return (
+    Array.isArray(value) &&
+    ROUTE_COUNTS.some((count) => count === value.length) &&
+    value[0] === shortest &&
+    value.every((length, i) => Number.isInteger(length) && (i === 0 || length > value[i - 1]))
+  );
 }
 
 /**
@@ -229,10 +245,10 @@ export function parseDebugRunJson(jsonText: string): ImportedDebugSession {
     throw new Error('Invalid debug run root object.');
   }
 
-  const doc = parsed as Partial<ExportedDebugRun>;
-  if (doc.schemaVersion !== RUN_SCHEMA_VERSION) {
+  const doc = parsed as Omit<Partial<ExportedDebugRun>, 'schemaVersion'> & { schemaVersion?: unknown };
+  if (doc.schemaVersion !== 1 && doc.schemaVersion !== RUN_SCHEMA_VERSION) {
     throw new Error(
-      `Unsupported schemaVersion "${String(doc.schemaVersion)}" (expected ${RUN_SCHEMA_VERSION}).`,
+      `Unsupported schemaVersion "${String(doc.schemaVersion)}" (expected 1 to ${RUN_SCHEMA_VERSION}).`,
     );
   }
 
@@ -269,6 +285,11 @@ export function parseDebugRunJson(jsonText: string): ImportedDebugSession {
   const { distances } = computeBfsDistances(maze, startIndex);
   const computedShortest = distances[exitIndex] >= 0 ? distances[exitIndex] : Number(doc.shortestPathLength) || 0;
 
+  const routeLengths = doc.schemaVersion === 1 ? [computedShortest] : doc.routeLengths;
+  if (!areRouteLengths(routeLengths, computedShortest)) {
+    throw new Error('Invalid routeLengths in JSON debug bundle.');
+  }
+
   const solverA = fromSolverBundle(doc.solvers.solverA, 'solverA');
   const solverB = doc.solvers.solverB ? fromSolverBundle(doc.solvers.solverB, 'solverB') : null;
 
@@ -295,6 +316,7 @@ export function parseDebugRunJson(jsonText: string): ImportedDebugSession {
       ...toCoords(width, exitIndex),
     },
     shortestPathLength: computedShortest,
+    routeLengths,
     wallGridBase64: doc.wallGridBase64,
     solvers: {
       solverA: doc.solvers.solverA,
@@ -309,6 +331,7 @@ export function parseDebugRunJson(jsonText: string): ImportedDebugSession {
     startIndex,
     exitIndex,
     shortestPathLength: computedShortest,
+    routeLengths,
     distancesFromStart: distances,
     solverA,
     solverB,

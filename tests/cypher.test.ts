@@ -57,6 +57,7 @@ describe('Cypher', () => {
           startIndex: start,
           exitIndex: exit,
           shortestPathLength,
+          routeLengths: [shortestPathLength],
           solverA: run,
           solverAConfig: cypher.config,
           solverB: null,
