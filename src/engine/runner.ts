@@ -1,5 +1,5 @@
 import { type CornerStyle, type DriveTimes, type TimedRun, cornerStyleOf, timeRun } from '../core/driving';
-import type { CarveEvent, MoveChoice, MoveLeg, SolveEvent } from '../core/events';
+import type { CarveEvent, MoveChoice, MoveLeg, SolveEvent, Thought } from '../core/events';
 import {
   ALL_WALLS,
   DIRECTIONS,
@@ -61,6 +61,11 @@ export interface MouseTrackState {
   leg: MoveLeg | null;
   /** What it chose from on its way to the opening it is walking to */
   lastChoice: MoveChoice | null;
+  /**
+   * What a mouse that questions its route has thought so far, one list for each place where it thought something. A new
+   * run and a restart begin a new array.
+   */
+  thoughts: Thought[][];
   /** The way from Start to the mouse. On the fast run it holds only that run, not the search before it. */
   activeTrail: number[];
   lastLogits: [number, number, number, number] | null;
@@ -435,6 +440,7 @@ export class Runner {
       parents,
       leg: output.metrics.legSteps ? 'explore' : null,
       lastChoice: null,
+      thoughts: [],
       activeTrail: [this.session.startIndex],
       lastLogits: null,
       onlyWayLeft: false,
@@ -492,6 +498,7 @@ export class Runner {
     track.parents.fill(-1);
     track.leg = track.finalMetrics.legSteps ? 'explore' : null;
     track.lastChoice = null;
+    track.thoughts = [];
     track.activeTrail = [this.session.startIndex];
     track.lastLogits = null;
     track.onlyWayLeft = false;
@@ -684,6 +691,7 @@ export class Runner {
           if (ev.logits) {
             track.lastLogits = ev.logits;
           }
+          if (ev.thoughts) track.thoughts.push(ev.thoughts);
 
           track.prevCell = track.currentCell;
           track.currentCell = ev.cell;
@@ -721,6 +729,7 @@ export class Runner {
 
           track.lastLogits = ev.logits ?? null;
           track.onlyWayLeft = !ev.logits && !ev.leg;
+          if (ev.thoughts) track.thoughts.push(ev.thoughts);
 
           if (ev.leg) {
             if (ev.leg === 'run') {

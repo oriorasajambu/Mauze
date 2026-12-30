@@ -2,13 +2,13 @@ import type { LookoutChoice, LookoutChooser } from '../ai/lookoutChoice';
 import { QuestionMap } from '../ai/questionMap';
 import { RaceMap } from '../ai/raceMap';
 import type { MousePlace } from '../driveSearch';
-import type { MoveChoice, MoveLeg, SolveEvent } from '../events';
+import type { MoveChoice, MoveLeg, SolveEvent, Thought } from '../events';
 import type { MazeSolverPlugin, SolverRunInput, SolverRunOutput } from './astar';
 import type { AiTerminationReason } from './safetensorsSolver';
 
 export interface RaceSolverOptions extends Omit<MazeSolverPlugin, 'solve' | 'modelSource'> {
   chooseLookout: LookoutChooser;
-  /** Whether it tries the other way into the exit, and then its first path again. See `QuestionMap`. */
+  /** Whether it tries the other way into the exit, and then its first path again, and thinks aloud. See `QuestionMap`. */
   questionsItsRoute?: boolean;
   /** Recorded with every run, for a mouse with a model */
   modelMeta?: Record<string, unknown>;
@@ -38,7 +38,14 @@ export function createRaceSolverPlugin({
       const map = new MouseMap(maze, start, exit);
       const offsets = [-maze.width, 1, maze.width, -1];
       const hasBeenIn = new Uint8Array(maze.width * maze.height);
-      const events: SolveEvent[] = [{ type: 'explore', cell: start, parent: -1, branched: false, frontierAdded: [] }];
+      let arrival: Extract<SolveEvent, { thoughts?: Thought[] }> = {
+        type: 'explore',
+        cell: start,
+        parent: -1,
+        branched: false,
+        frontierAdded: [],
+      };
+      const events: SolveEvent[] = [arrival];
       const legSteps: Record<MoveLeg, number> = { explore: 0, return: 0, run: 0 };
       const mouse: MousePlace = { cell: start, side: null };
       let cellsExplored = 1;
@@ -50,10 +57,21 @@ export function createRaceSolverPlugin({
         if (backtrack) backtrackCount++;
         else cellsExplored++;
         hasBeenIn[next] = 1;
-        events.push({ type: 'move', from: mouse.cell, to: next, backtrack, leg, ...seen });
+        arrival = { type: 'move', from: mouse.cell, to: next, backtrack, leg, ...seen };
+        events.push(arrival);
         mouse.side = offsets.indexOf(next - mouse.cell);
         mouse.cell = next;
         legSteps[leg]++;
+      };
+
+      const think = (...thoughts: Thought[]) => {
+        if (questionsItsRoute && thoughts.length > 0) (arrival.thoughts ??= []).push(...thoughts);
+      };
+
+      const findLookouts = () => {
+        const lookouts = map.lookoutsWorthTrying(mouse);
+        think(...map.takeThoughts());
+        return lookouts;
       };
 
       /** Stops short of the last cell as soon as the mouse sees something new, because that may change its mind. */
@@ -65,12 +83,9 @@ export function createRaceSolverPlugin({
         }
       };
 
+      think({ kind: 'look-for-exit' });
       map.look(mouse);
-      for (
-        let lookouts = map.lookoutsWorthTrying(mouse);
-        lookouts.length > 0;
-        lookouts = map.lookoutsWorthTrying(mouse)
-      ) {
+      for (let lookouts = findLookouts(); lookouts.length > 0; lookouts = findLookouts()) {
         const { lookout, score }: LookoutChoice =
           lookouts.length === 1 ? { lookout: lookouts[0] } : chooseLookout(lookouts, map);
         explore(map.cellsTo(lookout), {
@@ -82,8 +97,10 @@ export function createRaceSolverPlugin({
       const solved = map.exitFound;
       let finalPath: number[] = [];
       if (solved) {
-        for (const next of map.quickestKnownDrive(mouse, start)) enter(next, 'return');
         const run = map.quickestKnownDrive({ cell: start, side: null }, exit);
+        think({ kind: 'proven', steps: run.length, shortest: map.stepsFromStart(exit) });
+        for (const next of map.quickestKnownDrive(mouse, start)) enter(next, 'return');
+        think({ kind: 'run', steps: run.length });
         for (const next of run) enter(next, 'run');
         finalPath = [start, ...run];
       }

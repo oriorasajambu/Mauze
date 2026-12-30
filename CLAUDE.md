@@ -26,7 +26,7 @@ There is no linter. Match the code around you: two spaces, single quotes, semico
 | `src/core` | Mazes, random numbers, generators, solvers, AI models. No DOM, so tests run it in Node | only `core` |
 | `src/engine` | `runner.ts` plays recorded events back, `backgroundSolver.ts` runs models in web workers, `camera.ts` zooms and pans | `core` |
 | `src/render` | Draws canvases: `mazeLayer.ts` caches the walls offscreen, or only those one mouse has seen, `overlayLayer.ts` draws the routes and what moves | `core`, `engine` |
-| `src/ui` | `controls.ts` (the HUD), `aiInfo.ts` (the pop-up that explains each AI), `urlState.ts` (share links), `exportRun.ts` (JSON runs) | `core`, `engine` |
+| `src/ui` | `controls.ts` (the HUD), `aiInfo.ts` (the pop-up that explains each AI), `thoughts.ts` and `thoughtsView.ts` (what a mouse says), `urlState.ts` (share links), `exportRun.ts` (JSON runs) | `core`, `engine` |
 | `src/main.ts` | Wires them together and holds the app state | everything |
 | `scripts` | Benchmark, model comparison and training fixtures, run with `vite-node` | `core`, `ui` |
 | `training` | Python that trains Mauze AI. The app never runs it. Start with `training/README.md` | |
@@ -76,6 +76,9 @@ starts, the page solves the maze itself.
   `RaceMap` asks for looks: back through the exit's other way in, then along the first path. So its fast run is proven the
   same way. It has no Python copy, because nothing trains it. Anything it does has to come from what it has seen: it doesn't
   get the number of routes, and `tests/race.test.ts` and `tests/question.test.ts` check it against a mouse worked out plainly.
+- **Thoughts are data in `core` and words only in `src/ui/thoughts.ts`.** A run records a kind and numbers (`Thought` in
+  `src/core/events.ts`) on the event where the mouse thinks them. They change nothing about its walk, and each number has to be
+  one it could count by then. It asks a question only where it then goes and checks. `tests/thoughts.test.ts` checks all that.
 - **The map rule never closes the last way to the exit, but with loops it can close the fastest.** `mazeMap.ts` says why.
   `tests/mazeMap.test.ts` checks it on mazes with 2 to 5 routes. Give any other kind of loop its own check there.
 - **The hunt mouse knows only the walls of cells it has been in.** `ExploreMap` reads a wall nowhere but in `enter`.

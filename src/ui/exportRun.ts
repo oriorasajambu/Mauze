@@ -14,10 +14,11 @@ import type { SolverMetrics, SolverRunOutput } from '../core/solvers/registry';
 /**
  * Version 2 added `routeLengths`, and a file of version 1 always has one route. Version 3 added what a mouse that
  * searches first and then runs records: the `leg` of each move and the `legSteps` metric. Version 4 added `times`.
- * Version 5 added `looks` to the moves of a mouse that sees ahead. Older files can still be read.
+ * Version 5 added `looks` to the moves of a mouse that sees ahead. Version 6 added the `thoughts` of a mouse that
+ * questions its route. Older files can still be read.
  */
-export const RUN_SCHEMA_VERSION = 5 as const;
-const READABLE_VERSIONS: readonly unknown[] = [1, 2, 3, 4, RUN_SCHEMA_VERSION];
+export const RUN_SCHEMA_VERSION = 6 as const;
+const READABLE_VERSIONS: readonly unknown[] = [1, 2, 3, 4, 5, RUN_SCHEMA_VERSION];
 
 export interface CellCoordRecord {
   index: number;

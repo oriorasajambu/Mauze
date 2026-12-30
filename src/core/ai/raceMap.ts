@@ -1,4 +1,5 @@
 import { DriveSearch, type MousePlace } from '../driveSearch';
+import type { Thought } from '../events';
 import { lookAhead } from '../frontSensor';
 import { DIRECTIONS, type MazeGrid, hasWallByIndex, neighborIndex, toCoords } from '../maze';
 import { ExitArea } from './exitArea';
@@ -140,6 +141,11 @@ export class RaceMap {
   /** By the shortest way the mouse knows */
   stepsFromStart(cell: number): number {
     return this.knownFromStart.steps[cell];
+  }
+
+  /** What the mouse has thought since this was last asked. Most mice only drive. */
+  takeThoughts(): Thought[] {
+    return [];
   }
 
   hasSeenAllWalls(cell: number): boolean {

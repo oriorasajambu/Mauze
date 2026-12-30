@@ -1,7 +1,8 @@
 import type { MousePlace } from '../driveSearch';
+import type { Thought } from '../events';
 import type { MazeGrid } from '../maze';
 import { HopefulDistances } from './hopefulDistances';
-import { KnownSteps } from './knownSteps';
+import { KnownSteps, NO_KNOWN_WAY } from './knownSteps';
 import { RaceMap } from './raceMap';
 
 /**
@@ -13,6 +14,8 @@ import { RaceMap } from './raceMap';
  * 2. Drive to the start and try the first path again: look down the side ways that could still make a shorter route, in the
  *    order in which they leave that path.
  * 3. Check for a quicker drive, as every racing mouse does.
+ *
+ * It thinks while it does so: of the length of each path as it finds out, and of what it goes to check next.
  *
  * Only the order is its own. It is done when nothing is left that could be better, so its drive is the quickest as well. If
  * the exit has a single way in, there is nothing to go back through, and it looks where any racing mouse would.
@@ -30,6 +33,11 @@ export class QuestionMap extends RaceMap {
   private firstPath: readonly number[] | null = null;
   private isGoingBack = false;
   private hasReturnedToStart = false;
+
+  /** For each way into the exit, by the cell before it, the length of the shortest path through it that was thought of */
+  private readonly pathLengths = new Map<number, number>();
+  private thoughts: Thought[] = [];
+  private readonly thoughtOnce = new Set<Thought['kind']>();
 
   constructor(maze: MazeGrid, start: number, exit: number) {
     super(maze, start, exit);
@@ -67,24 +75,86 @@ export class QuestionMap extends RaceMap {
     this.hopefulWayBack.update(besideNewWalls);
   }
 
+  override takeThoughts(): Thought[] {
+    const { thoughts } = this;
+    this.thoughts = [];
+    return thoughts;
+  }
+
   protected override whereBetterCouldBe(mouse: MousePlace): number[] {
     this.isGoingBack = false;
     // It may have seen the exit from afar. Whether that has another way in is the first question.
     if (!this.hasSeenAllWalls(this.exit)) return [this.exit];
-    if (this.waysIn < 2) return super.whereBetterCouldBe(mouse);
+    this.firstPath ??= this.findFirstPath();
+    this.comparePaths(this.firstPath);
 
-    this.firstPath ??= this.shortestKnownPath();
-    const wayBack = this.whereWayBackCouldBe();
-    if (wayBack.length > 0) {
-      this.knownFromExitBack ??= new KnownSteps(this.notKnownOpen, this.maze.width, this.exit);
-      this.isGoingBack = true;
-      return wayBack;
+    if (this.waysIn > 1) {
+      const wayBack = this.whereWayBackCouldBe();
+      if (wayBack.length > 0) {
+        this.thinkOnce({ kind: 'try-backward', ways: this.waysIn - this.pathLengths.size });
+        this.knownFromExitBack ??= new KnownSteps(this.notKnownOpen, this.maze.width, this.exit);
+        this.isGoingBack = true;
+        return wayBack;
+      }
+      if (this.pathLengths.size < this.waysIn) this.thinkOnce({ kind: 'dead-end' });
     }
 
     const shorter = this.whereShorterCouldBe();
-    if (shorter.length === 0) return this.whereQuickerCouldBe();
+    if (shorter.length === 0) {
+      const quicker = this.whereQuickerCouldBe();
+      if (quicker.length > 0) this.thinkOnce({ kind: 'try-quicker' });
+      return quicker;
+    }
+    if (this.waysIn < 2) {
+      this.thinkOnce({ kind: 'try-shortcuts' });
+      return shorter;
+    }
     this.hasReturnedToStart ||= mouse.cell === this.start;
-    return this.hasReturnedToStart ? this.firstAlongPath(shorter, this.firstPath) : [this.start];
+    if (!this.hasReturnedToStart) return [this.start];
+    this.thinkOnce({ kind: 'try-first-again' });
+    return this.firstAlongPath(shorter, this.firstPath);
+  }
+
+  private thinkOnce(thought: Thought): void {
+    if (this.thoughtOnce.has(thought.kind)) return;
+    this.thoughtOnce.add(thought.kind);
+    this.thoughts.push(thought);
+  }
+
+  private findFirstPath(): number[] {
+    const path = [this.exit];
+    while (path[0] !== this.start) path.unshift(this.cellBefore(path[0]));
+    const steps = path.length - 1;
+    this.pathLengths.set(path[steps - 1], steps);
+    this.thinkOnce({ kind: 'first-path', steps, waysIn: this.waysIn });
+    return path;
+  }
+
+  /** Think of each way into the exit that has a path now, and then of each whose path has got shorter. */
+  private comparePaths(firstPath: readonly number[]): void {
+    const { pathLengths } = this;
+    const found: Array<{ before: number; steps: number }> = [];
+    for (let d = 0; d < 4; d++) {
+      if ((this.notKnownOpen[this.exit] & (1 << d)) !== 0) continue;
+      const before = this.exit + this.offsets[d];
+      const steps = this.knownNotThroughExit.steps[before] + 1;
+      if (steps < (pathLengths.get(before) ?? NO_KNOWN_WAY)) found.push({ before, steps });
+    }
+
+    const isNew = ({ before }: { before: number }) => !pathLengths.has(before);
+    for (const { before, steps } of found.filter(isNew)) {
+      const first = pathLengths.get(firstPath[firstPath.length - 2])!;
+      this.thoughts.push({ kind: 'other-path', steps, first, best: Math.min(...pathLengths.values()) });
+      pathLengths.set(before, steps);
+    }
+    for (const { before, steps } of found) {
+      const from = pathLengths.get(before)!;
+      if (steps === from) continue;
+      pathLengths.delete(before);
+      const others = pathLengths.size > 0 ? { best: Math.min(...pathLengths.values()) } : {};
+      this.thoughts.push({ kind: 'shortcut', from, to: steps, ...others });
+      pathLengths.set(before, steps);
+    }
   }
 
   /**
@@ -97,12 +167,6 @@ export class QuestionMap extends RaceMap {
       (cell) =>
         !this.knownNotThroughExit.has(cell) && this.hasUnseenSide(cell, (beyond) => steps[beyond] < steps[cell]),
     );
-  }
-
-  private shortestKnownPath(): number[] {
-    const path = [this.exit];
-    while (path[0] !== this.start) path.unshift(this.cellBefore(path[0]));
-    return path;
   }
 
   /** Those of `cells` whose way from the start leaves `path` first */

@@ -238,6 +238,10 @@ the exit. If the exit has more than one way in:
 With a single way in, it searches like a `mauze-ai-v5` mouse. The model has no other say in the order, so the final run is the
 quickest one however bad the scores are.
 
+**The mouse thinks aloud.** A run records what it thinks as it goes: how long each path is, which one is shorter, and what it
+goes to check next. The app shows the newest thought over the maze and all of them under the stats. Each length is one that the
+mouse could count from what it had seen by then, and it asks a question only when it then goes and checks.
+
 ### The file
 
 - Linear layers, with optional Conv2d layers before them that read the window. After those, the first
