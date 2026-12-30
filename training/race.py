@@ -28,11 +28,11 @@ CONTRACT = "mauze-ai-v5"
 CLOSE_FIRST_BASE = np.array([1, 0.1, *[0] * (env.FEATURES - 2)], dtype=np.float32)
 MAZES = Path(__file__).parent / "mazes"
 RUNS = Path(__file__).parent / "runs"
-TRAIN_MAZES = {"small": 8000, "medium": 4000, "big": 200}  # per round
+TRAIN_MAZES = {"small": 3000, "medium": 2500, "big": 700}  # per round
 CHOICES_PER_MAZE = {"small": 6, "medium": 8, "big": 8}
 VALIDATION_SIZES = ("small", "medium", "big", "massive")
 LOOKOUTS_TRIED = 6
-ROUNDS_KEPT = 8  # Older choices were finished by a worse mouse, but more of them settle the noise.
+ROUNDS_KEPT = 12  # Older choices were finished by a worse mouse, but more of them settle the noise.
 
 
 # --- Trying lookouts --------------------------------------------------------------------------
@@ -165,7 +165,7 @@ def main() -> None:
     parser.add_argument("--hidden", type=int, nargs="+", default=[64, 64])
     parser.add_argument("--temperature", type=float, default=0.03)
     parser.add_argument("--rate", type=float, default=1e-3)
-    parser.add_argument("--epochs", type=int, default=10)
+    parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--scale", type=float, default=1.0, help="play this share of the mazes, for a quick try")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--threads", type=int, default=torch.get_num_threads())

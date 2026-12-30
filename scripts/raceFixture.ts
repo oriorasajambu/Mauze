@@ -27,8 +27,13 @@ export function buildRaceFixture() {
   ];
 
   const { small, medium, big } = MAZE_SIZE_PRESETS;
-  const games = [small, medium, big].flatMap((preset) =>
-    ROUTE_COUNTS.flatMap((routes) => {
+  const mazes = [
+    { preset: small, counts: ROUTE_COUNTS },
+    { preset: medium, counts: ROUTE_COUNTS },
+    { preset: big, counts: [1, 4] as const },
+  ];
+  const games = mazes.flatMap(({ preset, counts }) =>
+    counts.flatMap((routes) => {
       const input = buildSeededRoutes(`parity-race-${preset.key}`, preset, routes);
       return choosers.map(([chooser, choose]) => {
         const seen: Array<{ choice: number; features: number[][] }> = [];

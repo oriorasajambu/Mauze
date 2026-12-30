@@ -7,7 +7,7 @@ import { STEP_SECONDS, describeLookouts } from '../src/core/ai/lookoutFeatures';
 import { MOST_LOOKOUTS } from '../src/core/ai/raceMap';
 import { parseSafetensors, serializeSafetensors } from '../src/core/ai/safetensors';
 import { DriveSearch } from '../src/core/driveSearch';
-import { TURN_ROUND_SECONDS, straightSeconds, timeRun } from '../src/core/driving';
+import { straightSeconds, timeRun } from '../src/core/driving';
 import type { SolveEvent } from '../src/core/events';
 import { E, MAZE_SIZE_PRESETS, S, carveWall, createMazeGrid } from '../src/core/maze';
 import { createRng } from '../src/core/rng';
@@ -88,13 +88,29 @@ it('describes each lookout with the documented numbers', () => {
     },
   }).solve({ maze, start: 0, exit: 23, shortestPathLength: 8, rng: createRng('describe') });
 
-  // In the second cell it sees two cells ahead and one down, up to the walls behind them.
+  // It starts in the first cell and drives into the second, where it sees that both ways go on and where they end.
   expect(Object.keys(seen[0]).map(Number)).toEqual([2, 3, 7]);
   const length = 10;
-  const seconds = [0, 0.5].map((half) => straightSeconds(1 + half)); // Placeholder for the numbers below
-  void seconds;
-  void TURN_ROUND_SECONDS;
-  void STEP_SECONDS;
-  void length;
-  console.log(JSON.stringify(seen[0]));
+  const drives = { 2: straightSeconds(1), 3: straightSeconds(2), 7: straightSeconds(Math.SQRT1_2) };
+  const steps = (cell: keyof typeof drives) => drives[cell] / STEP_SECONDS;
+  const best = steps(3) + 5;
+  const sameForAll = [0, 0, 19 / 24, Math.log(3) / 5, Math.log(Math.sqrt(24) / 15) / 2, 1];
+  const expected = {
+    // The next cell to the east: its south side is unseen, with 19 cells behind it
+    2: [
+      steps(2) / length, 6 / length, 2 / length, (steps(2) + 6 - best) / length, (steps(2) - steps(7)) / length, 1 / length,
+      Math.log(drives[2] + 0.05) / 3, Math.log(7) / 5, 6 / length, Math.log(steps(2) + 6 - best + 1) / 5,
+      1 / 3, 1 / 3, 1, 2 / 24, 19 / 24, 2 / 5, 1 / 10, ...sameForAll,
+    ],
+    // The cell below, with unseen sides to the east and the west
+    7: [
+      steps(7) / length, 6 / length, 2 / length, (steps(7) + 6 - best) / length, 0, 1 / length,
+      Math.log(drives[7] + 0.05) / 3, Math.log(7) / 5, 6 / length, Math.log(steps(7) + 6 - best + 1) / 5,
+      2 / 3, 2 / 3, 1, 2 / 20, 19 / 24, 2 / 5, 2 / 10, ...sameForAll,
+    ],
+  };
+  for (const cell of [2, 7] as const) {
+    expect(expected[cell]).toHaveLength(LOOKOUT_DIM);
+    seen[0][cell].forEach((value, i) => expect(value, `input ${i} of cell ${cell}`).toBeCloseTo(expected[cell][i], 5));
+  }
 });
