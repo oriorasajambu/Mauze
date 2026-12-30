@@ -23,10 +23,11 @@ def new_network(features: int, hidden: tuple[int, ...]) -> nn.Sequential:
     return network
 
 
-def merge(network: nn.Sequential, base: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
+def merge(network: nn.Sequential, base: np.ndarray, lift: float = 0) -> list[tuple[np.ndarray, np.ndarray]]:
     """The layers of one network whose score is the base plus `network`'s. `base` has a weight for each feature.
 
-    The base is never negative, so one extra unit per hidden layer carries it through the ReLUs unchanged.
+    One extra unit per hidden layer carries the base through the ReLUs unchanged. They would cut off what is negative, so
+    a base that can be needs a `lift` above that, which the last layer takes off again.
     """
     merged = []
     linear = [layer for layer in network if isinstance(layer, nn.Linear)]
@@ -41,7 +42,7 @@ def merge(network: nn.Sequential, base: np.ndarray) -> list[tuple[np.ndarray, np
             wider[carry] = base
         else:
             wider[carry, columns] = 1
-        merged.append((wider, bias if is_last else np.append(bias, np.float32(0))))
+        merged.append((wider, bias - np.float32(lift) if is_last else np.append(bias, np.float32(lift if is_first else 0))))
     return merged
 
 

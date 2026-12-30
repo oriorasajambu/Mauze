@@ -4,9 +4,10 @@
     npm run mazes -- --prefix validation-race --size small --count 400 --routes 5  # and medium 160, big 60, massive 12
     python training/race.py --name trial
 
-It learns as in `hunt.py`, by trying: it stops a game at some of its choices, sends the mouse to several of the lookouts,
-lets the current network finish the maze each time, and takes the seconds until the mouse is back at the start. The score
-starts as the close-first rule's own.
+First it evolves a rule, a score that is one weighted sum of the inputs, by whole games: it starts from the close-first
+rule and keeps what makes the searches shorter. Then it learns as in `hunt.py`, on top of that rule: it stops a game at some
+of its choices, sends the mouse to several of the lookouts, lets the current network finish the maze each time, and takes
+the seconds until the mouse is back at the start.
 """
 
 from __future__ import annotations
@@ -20,14 +21,21 @@ import torch
 from numba import njit, prange, set_num_threads
 
 import race_env as env
+from evolve import Evolution
 from hunt_env import read_mazes
-from scorer import fit, merge, new_network, save_layers, to_policy
+from scorer import fit, load_layers, merge, new_network, save_layers, to_policy
 
 CONTRACT = "mauze-ai-v5"
 # The drive there plus a tenth of the hopeful steps on to the exit, as in `chooseCloseFirst`
-CLOSE_FIRST_BASE = np.array([1, 0.1, *[0] * (env.FEATURES - 2)], dtype=np.float32)
+CLOSE_FIRST_RULE = np.array([1, 0.1, *[0] * (env.FEATURES - 2)], dtype=np.float32)
+# The inputs whose weight can evolve. The first one sets the scale, and these others are the same for all lookouts.
+SAME_FOR_ALL = (17, 19, 20, 21, 23)
+EVOLVING = [i for i in range(1, env.FEATURES) if i not in SAME_FOR_ALL]
+# No rule gives a score as far below zero as this, see `merge`.
+LIFT = 8
 MAZES = Path(__file__).parent / "mazes"
 RUNS = Path(__file__).parent / "runs"
+RULE_MAZES = {"small": 1500, "medium": 400, "big": 90}  # per generation
 TRAIN_MAZES = {"small": 3000, "medium": 2500, "big": 700}  # per round
 CHOICES_PER_MAZE = {"small": 6, "medium": 8, "big": 8}
 VALIDATION_SIZES = ("small", "medium", "big", "massive")
@@ -123,13 +131,18 @@ def _play_mazes(walls, width, starts, exits, weights, sizes, seconds):
 class Mazes:
     """All mazes of one file, as arrays"""
 
-    def __init__(self, name: str):
+    def __init__(self, width: int, walls: np.ndarray, starts: np.ndarray, exits: np.ndarray):
+        self.width, self.walls, self.starts, self.exits = width, walls, starts, exits
+
+    @classmethod
+    def read(cls, name: str) -> Mazes:
         mazes = read_mazes(MAZES / f"{name}.bin")
-        self.width = mazes[0].width
-        self.walls = np.stack([maze.walls for maze in mazes])
-        self.starts = np.array([maze.start for maze in mazes])
-        self.exits = np.array([maze.exit for maze in mazes])
-        self.routes = np.array([maze.routes for maze in mazes])
+        starts, exits = np.array([maze.start for maze in mazes]), np.array([maze.exit for maze in mazes])
+        return cls(mazes[0].width, np.stack([maze.walls for maze in mazes]), starts, exits)
+
+    def pick(self, count: int, rng: np.random.Generator) -> Mazes:
+        rows = rng.choice(len(self.walls), min(count, len(self.walls)), replace=False)
+        return Mazes(self.width, self.walls[rows], self.starts[rows], self.exits[rows])
 
     def search_seconds(self, policy) -> np.ndarray:
         seconds = np.zeros(len(self.walls))
@@ -154,12 +167,38 @@ class Mazes:
         return features, costs.astype(np.float32)
 
 
+# --- The rule ---------------------------------------------------------------------------------
+
+
+def rule_layers(rule: np.ndarray):
+    return [(rule[None], np.zeros(1, dtype=np.float32))]
+
+
+def evolve_rule(train: dict[str, Mazes], generations: int, rng: np.random.Generator) -> np.ndarray:
+    """Weights that make the search shorter than the close-first rule's, on average over the sizes"""
+    rule = CLOSE_FIRST_RULE.copy()
+    evolution = Evolution(rule[EVOLVING], 0.03, rng)
+    for _ in range(generations):
+        mazes = {size: train[size].pick(count, rng) for size, count in RULE_MAZES.items()}
+        usual = {size: some.search_seconds(env.CLOSE_FIRST).mean() for size, some in mazes.items()}
+        costs = []
+        for weights in evolution.ask():
+            rule[EVOLVING] = weights
+            policy = to_policy(rule_layers(rule))
+            costs.append(np.mean([some.search_seconds(policy).mean() / usual[size] for size, some in mazes.items()]))
+        evolution.tell(np.array(costs))
+        print(f"generation {evolution.generation}: {100 * np.median(costs) - 100:+.2f}%", flush=True)
+    rule[EVOLVING] = evolution.mean
+    return rule
+
+
 # --- The rounds -------------------------------------------------------------------------------
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--name", default="trial")
+    parser.add_argument("--generations", type=int, default=45, help="for the rule, made only once for each name")
     parser.add_argument("--rounds", type=int, default=12)
     parser.add_argument("--codename", default="trial", help="for a model that ships, see training/README.md")
     parser.add_argument("--hidden", type=int, nargs="+", default=[64, 64])
@@ -174,10 +213,25 @@ def main() -> None:
     torch.set_num_threads(args.threads)
     RUNS.mkdir(exist_ok=True)
 
-    train = {size: Mazes(f"train-race-{size}") for size in TRAIN_MAZES}
-    validation = {size: Mazes(f"validation-race-{size}") for size in VALIDATION_SIZES}
-    rule = {size: mazes.search_seconds(env.CLOSE_FIRST) for size, mazes in validation.items()}
-    policy, rounds, best = env.CLOSE_FIRST, [], 0.0
+    train = {size: Mazes.read(f"train-race-{size}") for size in TRAIN_MAZES}
+    validation = {size: Mazes.read(f"validation-race-{size}") for size in VALIDATION_SIZES}
+    usual = {size: mazes.search_seconds(env.CLOSE_FIRST).mean() for size, mazes in validation.items()}
+
+    def compare(policy) -> tuple[float, str]:
+        change = {size: mazes.search_seconds(policy).mean() / usual[size] - 1 for size, mazes in validation.items()}
+        average = float(np.mean(list(change.values())))
+        described = "  ".join(f"{size} {100 * value:+.2f}%" for size, value in change.items())
+        return average, f"{described}  |  average {100 * average:+.2f}%"
+
+    rule_file = RUNS / f"{args.name}-rule.safetensors"
+    if not rule_file.exists():
+        rule = evolve_rule(train, args.generations, np.random.default_rng(args.seed))
+        save_layers(rule_layers(rule), rule_file, CONTRACT)
+    layers = load_layers(rule_file)
+    rule = layers[0][0][0]
+    policy, rounds = to_policy(layers), []
+    best, described = compare(policy)
+    print(f"rule: {described}", flush=True)
 
     checkpoint = RUNS / f"{args.name}.checkpoint.pt"
     first = 0
@@ -199,21 +253,19 @@ def main() -> None:
 
         data = tuple(np.concatenate(parts) for parts in zip(*rounds))
         network = new_network(env.FEATURES, tuple(args.hidden))
-        report = fit(network, CLOSE_FIRST_BASE, *data, args.epochs, args.temperature, args.rate)
-        layers = merge(network, CLOSE_FIRST_BASE)
+        report = fit(network, rule, *data, args.epochs, args.temperature, args.rate)
+        layers = merge(network, rule, LIFT)
         policy = to_policy(layers)
         fitting = time.time() - started - gathering
-        change = {size: mazes.search_seconds(policy).mean() / rule[size].mean() - 1 for size, mazes in validation.items()}
-        average = float(np.mean(list(change.values())))
+        average, described = compare(policy)
         save_layers(layers, RUNS / f"{args.name}-{number}.safetensors", CONTRACT, args.codename)
         if average < best:
             best = average
             save_layers(layers, RUNS / f"{args.name}.safetensors", CONTRACT, args.codename)
         torch.save({"layers": layers, "round": number, "rounds": rounds, "best": best}, checkpoint)
-        described = "  ".join(f"{size} {100 * value:+.2f}%" for size, value in change.items())
         print(
             f"round {number}: {len(data[0])} choices, regret {report['before']:.4f} to {report['after']:.4f}  |  "
-            f"{described}  |  average {100 * average:+.2f}% (best {100 * best:+.2f}%)  |  "
+            f"{described} (best {100 * best:+.2f}%)  |  "
             f"{gathering:.0f}s + {fitting:.0f}s + {time.time() - started - gathering - fitting:.0f}s",
             flush=True,
         )
