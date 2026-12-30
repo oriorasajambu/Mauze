@@ -14,7 +14,15 @@ import {
   openPassageCount,
 } from '../src/core/maze';
 import { recursiveDfsGenerator } from '../src/core/generators/recursiveDfs';
-import { MAX_ROUTE_SPREAD, MIN_ROUTE_GAP, ROUTE_COUNTS, findRoutes, routeTaken, withOpenings } from '../src/core/routes';
+import {
+  MAX_ROUTE_SPREAD,
+  MIN_ROUTE_GAP,
+  MIN_ROUTE_GAP_OF_MANY,
+  ROUTE_COUNTS,
+  findRoutes,
+  routeTaken,
+  withOpenings,
+} from '../src/core/routes';
 import { createRng } from '../src/core/rng';
 import { solverRegistry } from '../src/core/solvers/registry';
 import { Runner } from '../src/engine/runner';
@@ -56,7 +64,9 @@ describe('Mazes with one route', () => {
   });
 });
 
-describe.each([2, 3] as const)('Mazes with %i routes', (count) => {
+describe.each([2, 3, 4, 5] as const)('Mazes with %i routes', (count) => {
+  const minGap = count > 3 ? MIN_ROUTE_GAP_OF_MANY : MIN_ROUTE_GAP;
+
   // Trying every way takes too long on the larger mazes.
   it.each([MAZE_SIZE_PRESETS.small, MAZE_SIZE_PRESETS.medium])(
     'have exactly that many ways to the exit, of the lengths reported, on $label',
@@ -75,7 +85,7 @@ describe.each([2, 3] as const)('Mazes with %i routes', (count) => {
       const { maze, start, exit, routeLengths } = buildSeededRoutes(seed, preset, count);
       expect(computeBfsDistances(maze, start).distances[exit], seed).toBe(routeLengths[0]);
       for (let i = 1; i < count; i++) {
-        expect(routeLengths[i], seed).toBeGreaterThanOrEqual(routeLengths[i - 1] * MIN_ROUTE_GAP);
+        expect(routeLengths[i], seed).toBeGreaterThanOrEqual(routeLengths[i - 1] * minGap);
       }
       expect(routeLengths[count - 1], seed).toBeLessThanOrEqual(routeLengths[0] * MAX_ROUTE_SPREAD);
       expect(openPassageCount(maze, exit), seed).toBe(2);
@@ -188,6 +198,26 @@ it('keeps the start, the exit and the first opening between two routes and three
   }
 });
 
+it('keeps the start, the exit and every opening but the last between four routes and five', () => {
+  for (const preset of everySize) {
+    for (const seed of seedsOf(preset.key)) {
+      const four = buildSeededRoutes(seed, preset, 4);
+      const five = buildSeededRoutes(seed, preset, 5);
+      expect([five.start, five.exit, five.opened.slice(0, 3)], seed).toEqual([four.start, four.exit, four.opened]);
+      expect(five.routeLengths, seed).toEqual(expect.arrayContaining(four.routeLengths));
+    }
+  }
+});
+
+it('builds four and five routes on top of the maze with three wherever they fit', () => {
+  const preset = MAZE_SIZE_PRESETS.medium;
+  const keepsMaze = seedsOf('medium').filter((seed) => {
+    const { opened } = buildSeededRoutes(seed, preset, 3);
+    return buildSeededRoutes(seed, preset, 5).opened.slice(0, 2).join() === opened.join();
+  });
+  expect(keepsMaze.length).toBeGreaterThan(SEEDS.medium * 0.9);
+});
+
 // Recorded once this shipped. A shared link with 2 or 3 routes depends on it.
 it.each<[MazeSizeKey, number, number, number[]]>([
   ['small', 205, 165, [52, 60, 78]],
@@ -196,5 +226,16 @@ it.each<[MazeSizeKey, number, number, number[]]>([
   ['massive', 9946, 13738, [1018, 1188, 1426]],
 ])('builds the recorded three routes on %s', (size, start, exit, routeLengths) => {
   const built = buildSeededRoutes(`three-routes-${size}`, MAZE_SIZE_PRESETS[size], 3);
+  expect([built.start, built.exit, built.routeLengths]).toEqual([start, exit, routeLengths]);
+});
+
+// The same for links with 4 or 5 routes
+it.each<[MazeSizeKey, number, number, number[]]>([
+  ['small', 15, 84, [21, 25, 27, 29, 31]],
+  ['medium', 918, 264, [126, 134, 158, 176, 186]],
+  ['big', 1312, 1992, [102, 114, 132, 142, 152]],
+  ['massive', 1728, 13469, [1437, 1553, 1713, 2047, 2155]],
+])('builds the recorded five routes on %s', (size, start, exit, routeLengths) => {
+  const built = buildSeededRoutes(`five-routes-${size}`, MAZE_SIZE_PRESETS[size], 5);
   expect([built.start, built.exit, built.routeLengths]).toEqual([start, exit, routeLengths]);
 });

@@ -134,7 +134,7 @@ describe.each(Object.values(MAZE_SIZE_PRESETS))('The map on $label mazes', ({ ke
   }, 60_000);
 });
 
-describe.each([2, 3] as const)('The map on mazes with %i routes', (count) => {
+describe.each([2, 3, 4, 5] as const)('The map on mazes with %i routes', (count) => {
   it.each(Object.values(MAZE_SIZE_PRESETS))('never closes the last way to the exit on $label', (preset) => {
     const mazes = { small: 60, medium: 15, big: 3, massive: 1 }[preset.key];
     const problems: string[] = [];

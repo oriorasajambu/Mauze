@@ -242,10 +242,10 @@ describe('Solvers (A* h*1.001 & BFS), Runner, URL Hash, and JSON Export/Import',
     const oldLink = '#seed=abc12345&size=big&gen=recursive-dfs&solverA=astar&solverB=bfs';
     expect(parseHashString(oldLink).routes).toBe(1);
     expect(serializeHashState(parseHashString(oldLink))).toBe(oldLink);
-    for (const routes of ['1', '0', '4', '-2', '2.5', '02', 'three', '']) {
+    for (const routes of ['1', '0', '6', '-2', '2.5', '02', 'three', '']) {
       expect(parseHashString(`${oldLink}&routes=${routes}`).routes, routes).toBe(1);
     }
-    expect(parseHashString(`${oldLink}&routes=2`).routes).toBe(2);
+    for (const routes of [2, 3, 4, 5]) expect(parseHashString(`${oldLink}&routes=${routes}`).routes).toBe(routes);
   });
 });
 
@@ -285,7 +285,7 @@ describe('Exported runs', () => {
     ['missing', undefined],
     ['not a list', 12],
     ['empty', []],
-    ['too many', [shortestPathLength, 100, 200, 300]],
+    ['too many', [shortestPathLength, 100, 200, 300, 400, 500]],
     ['not starting at the shortest', routeLengths.slice(1)],
     ['out of order', [routeLengths[0], routeLengths[2], routeLengths[1]]],
   ])('are refused when their route lengths are %s', (_, lengths) => {

@@ -306,7 +306,7 @@ export class Controls {
 
             <div>
               <div id="mz-routes-label" class="text-[11px] font-medium text-slate-400 mb-1">Routes to the Exit</div>
-              <div id="mz-routes" role="group" aria-labelledby="mz-routes-label" class="grid grid-cols-3 gap-1.5"></div>
+              <div id="mz-routes" role="group" aria-labelledby="mz-routes-label" class="grid grid-cols-5 gap-1.5"></div>
             </div>
 
             <div class="flex items-center gap-1.5">
