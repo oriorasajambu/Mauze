@@ -14,10 +14,10 @@ import {
 /**
  * What a Mauze AI model sees and answers. With `mauze-ai-v4` it scores one opening at a time, for a mouse that explores
  * first and then runs: `openingFeatures.ts` lists its inputs. With `mauze-ai-v5` it scores one lookout at a time, for a
- * mouse that races the clock: see `lookoutFeatures.ts`. The contracts before those two pick the direction of the next
- * step. They all have the layout below, and differ only in how wide the window around the mouse is, and in whether the
- * app keeps a map for the mouse. The input is a flat Float32Array: 12 leading values, then a
- * [5, window, window] patch for 2D CNN models:
+ * mouse that races the clock: see `lookoutFeatures.ts`. `mauze-ai-v6` has the same inputs, for a mouse that also questions
+ * its route: see `questionMap.ts`. The contracts before those pick the direction of the next step. They all have the
+ * layout below, and differ only in how wide the window around the mouse is, and in whether the app keeps a map for the
+ * mouse. The input is a flat Float32Array: 12 leading values, then a [5, window, window] patch for 2D CNN models:
  *
  *   [0..4)   Local wall mask at current cell [N, E, S, W] (1.0 = wall present, 0.0 = open)
  *   [4..6)   Normalized relative exit vector [Δx / max(1, W-1), Δy / max(1, H-1)] in [-1, 1]
@@ -61,6 +61,8 @@ export interface ModelContract {
    * picks lookouts.
    */
   readonly scores: ModelAnswer;
+  /** Once it has found the exit, the mouse tries the other way in and then its first path again */
+  readonly questionsItsRoute: boolean;
   /** Length of the answer: a score for each direction, or a single one */
   readonly answerDim: number;
 }
@@ -68,7 +70,16 @@ export interface ModelContract {
 function defineContract(version: string, windowSize: number, { usesMap = false } = {}): ModelContract {
   const patchCells = windowSize * windowSize;
   const observationDim = OBS_HEADER_DIM + OBS_PATCH_CHANNELS * patchCells;
-  return { version, windowSize, patchCells, observationDim, usesMap, scores: 'directions', answerDim: ACTION_DIM };
+  return {
+    version,
+    windowSize,
+    patchCells,
+    observationDim,
+    usesMap,
+    scores: 'directions',
+    questionsItsRoute: false,
+    answerDim: ACTION_DIM,
+  };
 }
 
 /** Frozen. A model file that names no contract follows this one. */
@@ -81,15 +92,36 @@ export const MAUZE_AI_V3 = defineContract('mauze-ai-v3', 11, { usesMap: true });
 export const WINDOW_CONTRACTS: readonly ModelContract[] = [MAUZE_AI_V1, MAUZE_AI_V2, MAUZE_AI_V3];
 
 /** The mouse sees no window, and the model answers with a single score. */
-function defineSearchContract(version: string, scores: 'opening' | 'lookout', observationDim: number): ModelContract {
-  return { version, windowSize: 1, patchCells: 0, observationDim, usesMap: false, scores, answerDim: 1 };
+function defineSearchContract(
+  version: string,
+  scores: 'opening' | 'lookout',
+  observationDim: number,
+  { questionsItsRoute = false } = {},
+): ModelContract {
+  return {
+    version,
+    windowSize: 1,
+    patchCells: 0,
+    observationDim,
+    usesMap: false,
+    scores,
+    questionsItsRoute,
+    answerDim: 1,
+  };
 }
 
 /** Frozen */
 export const MAUZE_AI_V4 = defineSearchContract('mauze-ai-v4', 'opening', OPENING_DIM);
 /** Frozen */
 export const MAUZE_AI_V5 = defineSearchContract('mauze-ai-v5', 'lookout', LOOKOUT_DIM);
-export const MODEL_CONTRACTS: readonly ModelContract[] = [...WINDOW_CONTRACTS, MAUZE_AI_V4, MAUZE_AI_V5];
+/** The inputs and output of `mauze-ai-v5`, for a mouse that questions its route */
+export const MAUZE_AI_V6 = defineSearchContract('mauze-ai-v6', 'lookout', LOOKOUT_DIM, { questionsItsRoute: true });
+export const MODEL_CONTRACTS: readonly ModelContract[] = [
+  ...WINDOW_CONTRACTS,
+  MAUZE_AI_V4,
+  MAUZE_AI_V5,
+  MAUZE_AI_V6,
+];
 
 /** The contract of the model that played a recorded run. None for a mouse without a model */
 export function contractOf({ modelMeta }: { modelMeta?: Record<string, unknown> }): ModelContract | undefined {

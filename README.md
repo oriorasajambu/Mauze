@@ -121,8 +121,8 @@ against A\* and BFS, and [how they are trained](training/README.md).
 
 A model sees what is near the mouse and scores the four directions. The app blocks moves into walls and
 sends the mouse the best-scoring way that is left. Three contracts work like that. They differ only in how far the
-mouse sees and in whether the app keeps a map for it. The other two, [`mauze-ai-v4`](#explore-first-then-run) and
-[`mauze-ai-v5`](#explore-first-by-the-clock), play another game.
+mouse sees and in whether the app keeps a map for it. The other three, [`mauze-ai-v4`](#explore-first-then-run),
+[`mauze-ai-v5`](#explore-first-by-the-clock) and [`mauze-ai-v6`](#explore-first-and-question-the-route), play another game.
 
 | Contract | Window | Input values | Map |
 | --- | --- | --- | --- |
@@ -223,11 +223,26 @@ Steps are divided by width + height unless a logarithm or a share is named.
 | `22` | 1 if the lookout is less than 0.38 seconds away |
 | `23` | 1 if the mouse goes from the exit, so that the start is the far end |
 
+### Explore first, and question the route
+
+`mauze-ai-v6` has the same 24 numbers and the same score as `mauze-ai-v5`, so a v5 model can play it if its metadata names
+`mauze-ai-v6`. The mouse sees, drives and proves its run in the same way. What differs is where it may look once it has found
+the exit. If the exit has more than one way in:
+
+1. It goes back **through the other way in**, until that meets a way it knows from the start. That gives a second route to
+   compare with the first, also where the second can't be shorter any more. Input `23` is 1 then, input `2` stays the same, and
+   input `18` compares with the best known route and can be below 0.
+2. It drives to the start and **tries its first path again**. Of the lookouts that could still make a shorter route, it only
+   gets those whose way leaves the first path soonest.
+
+With a single way in, it searches like a `mauze-ai-v5` mouse. The model has no other say in the order, so the final run is the
+quickest one however bad the scores are.
+
 ### The file
 
 - Linear layers, with optional Conv2d layers before them that read the window. After those, the first
-  Linear layer takes the flattened result, with or without the first 12 inputs in front. `mauze-ai-v4` and `mauze-ai-v5` have no window, so
-  they take Linear layers only.
+  Linear layer takes the flattened result, with or without the first 12 inputs in front. `mauze-ai-v4`, `mauze-ai-v5` and
+  `mauze-ai-v6` have no window, so they take Linear layers only.
 - Weights named `<layer>.weight` and `<layer>.bias`, as in PyTorch.
 - `F32`, `F16`, `BF16` or `I8` weights.
 - Optional metadata: `contract` (`mauze-ai-v1` if left out) and `activation` (`relu`, `gelu`, `tanh`, `silu`
@@ -235,8 +250,8 @@ Steps are divided by width + height unless a logarithm or a share is named.
 
 A file that does not fit gets an error that says which tensor is wrong and for which contract. A run stops if
 the mouse keeps circling without finding anything new, or after four steps per cell (at least 300, at most
-25,000). `mauze-ai-v4` and `mauze-ai-v5` runs need no such limit, because every trip ends with a wall the mouse had never
-seen.
+25,000). `mauze-ai-v4`, `mauze-ai-v5` and `mauze-ai-v6` runs need no such limit, because they run out of
+walls that are worth a look.
 
 The **AI Contract** button in the app has a PyTorch export example and a demo model to download.
 

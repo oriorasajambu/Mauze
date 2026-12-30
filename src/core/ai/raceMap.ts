@@ -53,21 +53,21 @@ const SAME_TIME = 1e-9;
  *
  * The check by steps comes first because it is cheap and leaves little to do for the one by time.
  *
- * It reads the walls of the maze only in `see`.
+ * It reads the walls of the maze only in `look`.
  */
 export class RaceMap {
   /** The walls the mouse knows of, on both sides of each. A wall nobody has seen counts as open. */
-  private readonly knownWalls: Uint8Array;
+  protected readonly knownWalls: Uint8Array;
   /** The same, but a wall nobody has seen counts as one */
-  private readonly notKnownOpen: Uint8Array;
+  protected readonly notKnownOpen: Uint8Array;
   /**
    * As `notKnownOpen`, but also without the ways into cells that lead nowhere any more except back. The mouse can still
    * leave those.
    */
   private readonly notWorthDriving: Uint8Array;
-  private readonly offsets: Int32Array;
+  protected readonly offsets: Int32Array;
 
-  private readonly knownFromStart: KnownSteps;
+  protected readonly knownFromStart: KnownSteps;
   private readonly hopefulToExit: HopefulDistances;
   /** Both only while the mouse rules out shorter routes from the exit */
   private knownFromExit: KnownSteps | null = null;
@@ -75,7 +75,7 @@ export class RaceMap {
   private readonly exitArea: ExitArea;
 
   /** The cells the mouse knows a way to, except those it was found to have seen all the walls of */
-  private unseenCells: number[] = [];
+  protected unseenCells: number[] = [];
   private readonly isLookout: Uint8Array;
   /** How many cells were worth a look when the mouse last asked, also those it did not get */
   lookoutCount = 0;
@@ -88,8 +88,8 @@ export class RaceMap {
   private leastSecondsToExit: Float64Array | null = null;
 
   constructor(
-    private readonly maze: MazeGrid,
-    private readonly start: number,
+    protected readonly maze: MazeGrid,
+    protected readonly start: number,
     readonly exit: number,
   ) {
     const totalCells = maze.width * maze.height;
@@ -166,18 +166,14 @@ export class RaceMap {
         this.notWorthDriving[from] &= ~(1 << d);
         this.notWorthDriving[beyond] &= ~(1 << (d ^ 2));
         sawOpening = true;
-        this.knownFromStart.connect(from, beyond);
-        this.knownFromExit?.connect(from, beyond);
+        this.connect(from, beyond);
       }
       return !isWall;
     };
 
     lookAhead(this.maze.width, mouse, see);
 
-    if (besideNewWalls.length > 0) {
-      this.hopefulToExit.update(besideNewWalls);
-      this.hopefulToStart?.update(besideNewWalls);
-    }
+    if (besideNewWalls.length > 0) this.updateHopes(besideNewWalls);
     if (this.exitFound) this.pickEnd();
     return sawOpening || besideNewWalls.length > 0;
   }
@@ -189,8 +185,7 @@ export class RaceMap {
   lookoutsWorthTrying(mouse: MousePlace): Lookout[] {
     const { isLookout, lookoutDrives } = this;
     this.dropSeenCells();
-    let cells = this.exitFound ? this.whereShorterCouldBe() : this.whereExitCouldBe();
-    if (cells.length === 0 && this.exitFound) cells = this.whereQuickerCouldBe();
+    const cells = this.exitFound ? this.whereBetterCouldBe(mouse) : this.whereExitCouldBe();
 
     this.lookoutCount = cells.length;
     for (const cell of cells) isLookout[cell] = 1;
@@ -271,19 +266,35 @@ export class RaceMap {
     return this.knownDrives.cellsTo(this.knownDrives.target);
   }
 
+  /** The mouse saw an opening between two cells. */
+  protected connect(cell: number, beyond: number): void {
+    this.knownFromStart.connect(cell, beyond);
+    this.knownFromExit?.connect(cell, beyond);
+  }
+
+  /** The mouse saw walls, with these cells on both sides of them. */
+  protected updateHopes(besideNewWalls: readonly number[]): void {
+    this.hopefulToExit.update(besideNewWalls);
+    this.hopefulToStart?.update(besideNewWalls);
+  }
+
   /** Steps from the end that the mouse rules out shorter routes from, along openings it knows of */
-  private get near(): Int32Array {
+  protected get near(): Int32Array {
     return (this.knownFromExit ?? this.knownFromStart).steps;
   }
 
   /** Hopeful steps to the other end */
-  private get far(): Int32Array {
+  protected get far(): Int32Array {
     return (this.hopefulToStart ?? this.hopefulToExit).steps;
   }
 
+  /** How many sides of the exit the mouse knows to be open */
+  protected get waysIn(): number {
+    return [0, 1, 2, 3].filter((d) => (this.notKnownOpen[this.exit] & (1 << d)) === 0).length;
+  }
+
   private pickEnd(): void {
-    const waysIn = [0, 1, 2, 3].filter((d) => (this.notKnownOpen[this.exit] & (1 << d)) === 0).length;
-    if (waysIn > 1) {
+    if (this.waysIn > 1) {
       this.knownFromExit = null;
       this.hopefulToStart = null;
     } else {
@@ -296,11 +307,17 @@ export class RaceMap {
     return this.unseenCells.filter((cell) => this.hasUnseenSide(cell, (beyond) => this.exitArea.has(beyond)));
   }
 
+  /** Where to look once the mouse knows a way to the exit. None are left when the quickest drive is proven. */
+  protected whereBetterCouldBe(_mouse: MousePlace): number[] {
+    const cells = this.whereShorterCouldBe();
+    return cells.length > 0 ? cells : this.whereQuickerCouldBe();
+  }
+
   /**
    * Where a route could leave the known openings that is shorter than the best known one, or as long: that one may be
    * quicker. Without a chance of a shorter one there are none, because only the check by time can tell then.
    */
-  private whereShorterCouldBe(): number[] {
+  protected whereShorterCouldBe(): number[] {
     const { near, far } = this;
     const best = this.stepsFromStart(this.exit);
     if (this.hopefulToExit.steps[this.start] === best) return [];
@@ -310,7 +327,7 @@ export class RaceMap {
   }
 
   /** The cells on the quickest hopeful drive where it crosses a wall nobody has seen, if it beats the best known one */
-  private whereQuickerCouldBe(): number[] {
+  protected whereQuickerCouldBe(): number[] {
     const { start, exit, knownDrives, hopefulDrives, offsets } = this;
     this.leastSecondsToExit ??= hopefulDrives.leastSecondsTo(exit);
     const atLeast = this.leastSecondsToExit;
@@ -340,10 +357,13 @@ export class RaceMap {
     });
   }
 
-  /** Close the way into `cell` if it is the only one and all the walls are seen, and then the same for the cell before it. */
+  /**
+   * Close the way into `cell` if it is the only one and all the walls are seen, and then the same for the cell before it.
+   * The way to the start stays open, for a mouse that wants to go back there before it is done.
+   */
   private closeIfUsedUp(cell: number): void {
     const { notWorthDriving, offsets } = this;
-    for (let at = cell; this.hasSeenAllWalls(at); ) {
+    for (let at = cell; at !== this.start && this.hasSeenAllWalls(at); ) {
       const ways = [0, 1, 2, 3].filter((d) => (notWorthDriving[at] & (1 << d)) === 0);
       if (ways.length !== 1) return;
       const before = at + offsets[ways[0]];
@@ -354,7 +374,7 @@ export class RaceMap {
     }
   }
 
-  private hasUnseenSide(cell: number, isWorthSeeing: (beyond: number) => boolean): boolean {
+  protected hasUnseenSide(cell: number, isWorthSeeing: (beyond: number) => boolean): boolean {
     for (let d = 0; d < 4; d++) {
       if (this.isUnseen(cell, d) && isWorthSeeing(cell + this.offsets[d])) return true;
     }

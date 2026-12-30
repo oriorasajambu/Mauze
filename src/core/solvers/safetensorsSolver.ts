@@ -61,7 +61,9 @@ export function createSafetensorsSolverPlugin(
     return createHuntSolverPlugin({ ...details, config, chooseOpening: createModelChooser(model), modelMeta });
   }
   if (contract.scores === 'lookout') {
-    return createRaceSolverPlugin({ ...details, config, chooseLookout: createLookoutModelChooser(model), modelMeta });
+    const { questionsItsRoute } = contract;
+    const chooseLookout = createLookoutModelChooser(model);
+    return createRaceSolverPlugin({ ...details, config, chooseLookout, questionsItsRoute, modelMeta });
   }
 
   return {
