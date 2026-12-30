@@ -11,7 +11,6 @@ Everything runs on the page. There is no server, and nothing you upload leaves y
 
 - **Build a maze** in four sizes: Small (15×15), Medium (31×31, the default), Big (61×61) and Massive
   (121×121). Type a seed to get the same maze again, and turn on Animate Carve to watch it being dug.
-- **Pick one of two maze algorithms**, for long routes or for shorter ones. See [below](#two-maze-algorithms).
 - **Choose 1 to 5 routes to the exit.** Each one has its own length and color. See [below](#several-routes).
 - **Race two mice, or send one alone.** The built-in solvers are A\* (Manhattan distance),
   breadth-first search (BFS) and [Mauze AI](#mauze-ai).
@@ -71,26 +70,6 @@ compare mice:
 of a cell, so a staircase of cells is one diagonal straight. They stop to look around only where they haven't seen every
 wall from afar.
 
-### Two maze algorithms
-
-- **Recursive Backtracking**, the default, walks at random until it is stuck, then goes back to the last place with a way
-  on. Its corridors wind through the whole maze, so the way to the exit is long.
-- **Hunt-and-Kill** walks in the same way. Once it is stuck, it hunts row by row from the top for the first cell left out
-  that touches the maze, and walks on from there. It has about as many dead ends, but the way to the exit is much shorter:
-
-| Route to the exit, in steps | Small | Medium | Big | Massive |
-| --- | --- | --- | --- | --- |
-| Recursive Backtracking | 100 | 347 | 1,116 | 3,652 |
-| Hunt-and-Kill | 72 | 169 | 360 | 735 |
-
-These are averages over 500 mazes of each size with one route. The same seed gives a different maze with each algorithm.
-
-The mice learned on Recursive Backtracking, and nothing was changed for the new mazes. In 4,800 of them, over all sizes and
-1 to 5 routes, Cypher, Dexis, Echelon and Fluxion reached the exit every time, and every fast run was the best one possible.
-**Axion and Baryon get stuck more often**, on Massive in 6% and 14% of the mazes instead of 1% or less. All six waste more
-steps on the way, and Echelon can take 10 seconds or more to solve a Massive one.
-[The notes](training/NOTES.md#the-mice-on-hunt-and-kill-mazes) have the numbers.
-
 ### Several routes
 
 With 2 or 3 routes, one or two walls of the same maze are opened, and the exit moves to a spot with two ways in. Every
@@ -99,8 +78,7 @@ same seed always gives the same routes. The shortest one is shorter than the sin
 
 With 4 or 5 routes, one or two more walls are opened in the maze with 3. The routes are closer then: at least 5% apart,
 with the same limit for the longest. In about 1 in 15 Small mazes no 5th route fits, and the exit moves once more. On the
-larger sizes that is rare. Fewer than 1 in 10,000 Small Hunt-and-Kill mazes have no room for the routes at all. Another
-maze is carved then, always the same one for the same seed.
+larger sizes that is rare.
 
 Every route is drawn in the maze as soon as it is ready, so you know the answer before a mouse moves: green for the
 shortest, red for the longest, and yellow to orange for those in between. Where routes share a passage, their colors take turns.
