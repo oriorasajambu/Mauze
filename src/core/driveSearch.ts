@@ -16,6 +16,9 @@ export interface DriveGoal {
   limit?: number;
 }
 
+/** Two drives that differ by less take the same time. Only the order of their sums is different. */
+export const SAME_TIME = 1e-9;
+
 const NO_STEP = -1;
 const NOT_WAITING = -1;
 const FINAL = -2;
@@ -45,6 +48,8 @@ export class DriveSearch {
   private readonly cameFrom: Int32Array;
   /** The two sides that this straight crosses in turn, as `first * 4 + second`, or `NO_STEP` for the mouse itself */
   private readonly crossed: Int8Array;
+  /** 1 for a place that another straight ends at just as soon */
+  private readonly hasEqual: Uint8Array;
   private origin = 0;
   private targetCell = -1;
   private atLeast: Float64Array | null = null;
@@ -72,6 +77,7 @@ export class DriveSearch {
     this.seconds = new Float64Array(places);
     this.cameFrom = new Int32Array(places);
     this.crossed = new Int8Array(places);
+    this.hasEqual = new Uint8Array(places);
     this.heap = new Int32Array(places);
     this.heapIndex = new Int32Array(places);
     this.total = new Float64Array(places);
@@ -109,6 +115,20 @@ export class DriveSearch {
       if (place === this.target) return this.seconds[place];
     }
     return Infinity;
+  }
+
+  /**
+   * After `reachTarget` found a drive: whether every other one takes longer. If one doesn't, which of them a search finds
+   * depends on the order it goes in, and so on `DriveGoal.atLeast`.
+   */
+  isOnlyQuickest(): boolean {
+    const { heap, total, target } = this;
+    // An equal drive may still wait for its turn.
+    while (this.waiting > 0 && total[heap[0]] < total[target] + SAME_TIME) this.next();
+    for (let at = target; at !== NO_STEP; at = this.cameFrom[at]) {
+      if (this.hasEqual[at] === 1) return false;
+    }
+    return true;
   }
 
   /**
@@ -197,7 +217,9 @@ export class DriveSearch {
   }
 
   private reach(place: number, seconds: number, from: number, crossed: number): void {
-    if (seconds >= this.seconds[place] || this.heapIndex[place] === FINAL) return;
+    const saved = this.seconds[place] - seconds;
+    if (saved > -SAME_TIME) this.hasEqual[place] = saved < SAME_TIME ? 1 : 0;
+    if (saved <= 0 || this.heapIndex[place] === FINAL) return;
     const total = this.atLeast ? seconds + this.atLeast[place] : seconds;
     if (total >= this.limit) return;
     this.total[place] = total;

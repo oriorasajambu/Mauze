@@ -187,6 +187,40 @@ describe('The search for the quickest drive', () => {
     }
   });
 
+  it('knows whether another drive is just as quick', () => {
+    const closed = (maze: MazeGrid, from: number, to: number) => {
+      const walls = maze.walls.slice();
+      const dir = DIRECTIONS.find((d) => neighborIndex(maze, from, d) === to)!;
+      walls[from] |= dir;
+      walls[to] |= oppositeDir(dir);
+      return new DriveSearch(walls, maze.width);
+    };
+    const answers = new Set<boolean>();
+    for (let i = 0; i < 40; i++) {
+      const { maze, start, exit } = buildSeededRoutes(`drive-${i}`, MAZE_SIZE_PRESETS.small, 5);
+      // With a few walls less there are more drives to choose from.
+      const rng = createRng(`equal-${i}`);
+      for (let walls = 0; walls < 40; walls++) carveWall(maze, rng.nextInt(14), rng.nextInt(14), rng.pick([E, S]));
+      const mouse = { cell: start, side: null };
+      const search = new DriveSearch(maze.walls, maze.width);
+      search.startFrom(mouse, { cell: exit });
+      const seconds = search.reachTarget();
+      const drive = [start, ...search.cellsTo(search.target)];
+      const isOnly = search.isOnlyQuickest();
+      answers.add(isOnly);
+
+      // Any other drive leaves this one somewhere. So it is the only one if it gets slower wherever it is closed.
+      const slower = drive.slice(1).map((to, step) => {
+        const around = closed(maze, drive[step], to);
+        around.startFrom(mouse, { cell: exit });
+        return around.reachTarget() > seconds + 1e-9;
+      });
+      expect(isOnly).toBe(!slower.includes(false));
+      expect([start, ...search.cellsTo(search.target)]).toEqual(drive);
+    }
+    expect(answers.size).toBe(2);
+  });
+
   it('says so if there is no way', () => {
     const search = new DriveSearch(createMazeGrid(3, 3).walls, 3);
     search.startFrom({ cell: 0, side: null }, { cell: 8 });

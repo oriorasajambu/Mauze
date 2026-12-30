@@ -90,6 +90,9 @@ starts, the page solves the maze itself.
   the same walk. Echelon and Fluxion are such mice. Choosing lookouts badly may cost time, but never the quickest fast run.
 - **`DriveSearch` and `timeRun(run, 'diagonal')` follow the same rules**, so the time a mouse plans with is the one it gets.
   Tests check both against a search written another way. Change them together.
+- **Which of two equally quick drives the race mouse checks decides its walk.** `RaceMap` leaves that to the search that goes
+  by the first times to the exit, and so does the Python copy. The newer times only save work where there is a single
+  quickest drive.
 - **The Python engine copy must match the TypeScript one.** After changing the generator, exit picker, `Rng`,
   observation, the hunt mouse or the race mouse, run `npm run fixtures` and `pytest training`, then retrain. After editing
   `mauze_env.py`, `hunt_env.py` or `race_env.py`, delete
