@@ -19,6 +19,14 @@ const $ = <T extends HTMLElement>(selector: string) => document.querySelector(se
 const loadingRow = () => $('#mz-solver-loading');
 const statusA = () => $('#mz-m-status-a').textContent;
 
+/** Press Skip to End until it works. The app ignores it while an AI mouse waits for its run. */
+async function skipToEnd(): Promise<void> {
+  await vi.waitFor(() => {
+    $('#mz-skip-end').click();
+    expect(statusA()).toBe('Solved');
+  });
+}
+
 function pick(select: string, value: string): void {
   const element = $<HTMLSelectElement>(select);
   element.value = value;
@@ -114,7 +122,7 @@ describe('Picking Mauze AI in the app', () => {
     // A new maze and the other mouse reuse the loaded model.
     $('#mz-new-maze').click();
     pick('#mz-solver-b', AXION.solverId);
-    $('#mz-skip-end').click();
+    await skipToEnd();
     expect(statusA()).toBe('Solved');
     expect($('#mz-m-status-b').textContent).toBe('Solved');
     expect(requests).toHaveLength(1);
@@ -471,7 +479,10 @@ describe('Mouse POV in the app', () => {
     $('#mz-new-maze').click();
     expect($('#mz-phase-badge').textContent).toContain('Carving');
     expect(drawFrame()).toBeNull();
-    $('#mz-skip-end').click();
+    await vi.waitFor(() => {
+      $('#mz-skip-end').click();
+      expect($('#mz-phase-badge').textContent).not.toContain('Carving');
+    });
     expect(drawFrame()!.slot).toBe('A');
   });
 

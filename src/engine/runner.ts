@@ -179,26 +179,21 @@ export class Runner {
     solverB: SolverRunOutput | null,
     autoPlay = false,
   ): void {
-    this.stopLoop();
-    this.accumulator = 0;
     this.session = {
       ...this.session,
       solverA,
       solverB,
     };
-
-    if (this.phase === 'carving') {
-      // Finish carving first so mice run on the complete maze
-      this.workingMaze = cloneMazeGrid(this.session.finalMaze);
-      this.carveCursor = this.session.carveEvents.length;
-      this.carveHeadCell = -1;
-      this.callbacks.onMazeReset?.(this.workingMaze);
-    }
-
     this.trackA = this.createTrack('A', solverA);
     this.trackB = solverB ? this.createTrack('B', solverB) : null;
-    this.phase = 'ready';
-    this.isPlaying = false;
+
+    // Carving goes on, because the mice only start after it.
+    if (this.phase !== 'carving') {
+      this.stopLoop();
+      this.accumulator = 0;
+      this.phase = 'ready';
+      this.isPlaying = false;
+    }
 
     if (autoPlay) {
       this.releaseMice(true);

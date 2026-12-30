@@ -1,7 +1,5 @@
-import { type CompiledMauzeModel, compileMauzeAiModel } from '../ai/inference';
-import { parseSafetensors } from '../ai/safetensors';
 import type { MazeSolverPlugin, SolverRunInput, SolverRunOutput } from './astar';
-import { createSafetensorsSolverPlugin } from './safetensorsSolver';
+import { createModelSolver } from './modelSolver';
 
 export interface BuiltInModel {
   /** Links and exported runs contain it, so it never changes. */
@@ -79,13 +77,10 @@ export function createBuiltInSolver(
 
   async function loadModel(): Promise<void> {
     const bytes = await fetchModel();
-    const model: CompiledMauzeModel = compileMauzeAiModel(
-      parseSafetensors(bytes, filename),
-    );
-    solver = createSafetensorsSolverPlugin(model, {
-      solverId,
-      displayName: name,
-      shortName: codename,
+    solver = createModelSolver({
+      bytes,
+      filename,
+      options: { solverId, displayName: name, shortName: codename },
     });
   }
 
@@ -98,6 +93,10 @@ export function createBuiltInSolver(
 
     get config() {
       return solver?.config;
+    },
+
+    get modelSource() {
+      return solver?.modelSource;
     },
 
     get isReady() {

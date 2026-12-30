@@ -24,7 +24,7 @@ There is no linter. Match the code around you: two spaces, single quotes, semico
 | Folder | Job | May import |
 | --- | --- | --- |
 | `src/core` | Mazes, random numbers, generators, solvers, AI models. No DOM, so tests run it in Node | only `core` |
-| `src/engine` | `runner.ts` plays recorded events back, `camera.ts` zooms and pans | `core` |
+| `src/engine` | `runner.ts` plays recorded events back, `backgroundSolver.ts` runs models in web workers, `camera.ts` zooms and pans | `core` |
 | `src/render` | Draws canvases: `mazeLayer.ts` caches the walls offscreen, or only those one mouse has seen, `overlayLayer.ts` draws the routes and what moves | `core`, `engine` |
 | `src/ui` | `controls.ts` (the HUD), `aiInfo.ts` (the pop-up that explains each AI), `urlState.ts` (share links), `exportRun.ts` (JSON runs) | `core`, `engine` |
 | `src/main.ts` | Wires them together and holds the app state | everything |
@@ -41,7 +41,12 @@ exports pick it up from there.
 
 **The Mauze AI models are lazy solvers**, listed in `BUILT_IN_MODELS` in `src/core/solvers/builtInSolver.ts`. The
 weights of each load on first use, so `solve()` throws until `load()` has finished. `main.ts` handles the wait in
-`loadSelectedSolvers`.
+`solveWithModels`.
+
+**AI mice solve in a web worker, A\* and BFS on the page.** The worker builds the same solver from the plugin's
+`modelSource`, so a run must depend on nothing but the job it is sent (`solveJob.ts`). Until the run arrives the mouse has
+a stand-in without events, and playback and export wait. A change of maze or mouse ends the worker. Where no worker
+starts, the page solves the maze itself.
 
 ## Rules that must not break
 
