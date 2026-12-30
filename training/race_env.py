@@ -17,7 +17,7 @@ from numba import njit
 
 from hunt_env import FAR, _lengthen, _may_cut, _search, score
 
-FEATURES = 23
+FEATURES = 24
 SIGHT_CELLS = 7
 MOST_LOOKOUTS = 16
 
@@ -27,10 +27,11 @@ NOT_OPEN = 1  # the same, but a wall nobody has seen counts as one
 NOT_WORTH = 2  # as NOT_OPEN, and without the ways into cells that lead nowhere any more except back
 KNOWN_FROM_START = 3  # steps from the start along openings the mouse knows
 TO_EXIT = 4  # steps to the exit if every unseen wall were open
-FROM_START = 5  # the same from the start, once the mouse knows a way to the exit
+TO_START = 5  # the same to the start, while the mouse rules out shorter routes from the exit
 EXIT_AREA = 6  # 1 if the exit could be reached from here without crossing a cell the mouse knows a way to
-UNSEEN = 7  # not per cell: the cells with a known way to them and an unseen wall that still matters
-ROWS = 8
+UNSEEN = 7  # not per cell: the cells with a known way to them, except those found to have no unseen wall
+KNOWN_FROM_EXIT = 8  # as KNOWN_FROM_START from the exit, together with TO_START
+ROWS = 9
 
 # Counters of a game
 CELL = 0
@@ -40,7 +41,7 @@ EXIT = 3
 WIDTH = 4
 UNSEEN_COUNT = 5
 EXIT_AREA_CELLS = 6
-KNOWS_FROM_START = 7  # 1 once the row FROM_START is filled
+PROVES_FROM_EXIT = 7  # 1 while the rows KNOWN_FROM_EXIT and TO_START are kept
 KNOWS_LEAST = 8  # 1 once `Scratch.least` is filled for this game
 HEADING = 9  # of the straight the mouse is on: 0 to 3 for a side, 4 to 7 for a diagonal
 HAS_STOPPED = 10  # 1 if the mouse stopped to look when it came into its cell
@@ -353,21 +354,22 @@ def _remove_from_exit_area(table, game, s, cell):
 
 
 @njit(cache=True)
-def _set_known_steps(table, game, s, cell, steps):
-    if table[KNOWN_FROM_START, cell] == FAR:
+def _shorten(table, game, s, row, cell, steps):
+    if row == KNOWN_FROM_START and table[row, cell] == FAR:
         table[UNSEEN, game[UNSEEN_COUNT]] = cell
         game[UNSEEN_COUNT] += 1
         _remove_from_exit_area(table, game, s, cell)
-    table[KNOWN_FROM_START, cell] = steps
+    table[row, cell] = steps
 
 
 @njit(cache=True)
-def _find_way_to(table, game, s, cell, steps):
-    known, not_open, width = table[KNOWN_FROM_START], table[NOT_OPEN], game[WIDTH]
+def _find_way_to(table, game, s, row, cell, steps):
+    """src/core/ai/knownSteps.ts, with `row` for the end where the steps start"""
+    known, not_open, width = table[row], table[NOT_OPEN], game[WIDTH]
     if steps >= known[cell]:
         return
     offsets, queue = (-width, 1, width, -1), s.lists[4]
-    _set_known_steps(table, game, s, cell, steps)
+    _shorten(table, game, s, row, cell, steps)
     queue[0] = cell
     head, tail = 0, 1
     while head < tail:
@@ -379,9 +381,31 @@ def _find_way_to(table, game, s, cell, steps):
             beyond = at + offsets[d]
             if known[beyond] <= known[at] + 1:
                 continue
-            _set_known_steps(table, game, s, beyond, known[at] + 1)
+            _shorten(table, game, s, row, beyond, known[at] + 1)
             queue[tail % queue.shape[0]] = beyond
             tail += 1
+
+
+@njit(cache=True)
+def _connect(table, game, s, row, cell, beyond):
+    _find_way_to(table, game, s, row, beyond, table[row, cell] + 1)
+    _find_way_to(table, game, s, row, cell, table[row, beyond] + 1)
+
+
+@njit(cache=True)
+def _pick_end(table, game, s):
+    """Rule out shorter routes from the exit if it has a single way in, and otherwise from the start."""
+    exit_, width = game[EXIT], game[WIDTH]
+    ways_in = 0
+    for d in range(4):
+        ways_in += not table[NOT_OPEN, exit_] >> d & 1
+    if ways_in > 1:
+        game[PROVES_FROM_EXIT] = 0
+    elif not game[PROVES_FROM_EXIT]:
+        game[PROVES_FROM_EXIT] = 1
+        table[KNOWN_FROM_EXIT] = FAR
+        _find_way_to(table, game, s, KNOWN_FROM_EXIT, exit_, 0)
+        _search(table[TO_START], table[WALLS], game[START], width, s.lists[3])
 
 
 @njit(cache=True)
@@ -389,7 +413,7 @@ def _look(maze, table, game, s):
     """The mouse comes into its cell and sees. Returns whether it saw anything new."""
     width, cell, side = game[WIDTH], game[CELL], game[SIDE]
     offsets = (-width, 1, width, -1)
-    walls, known = table[WALLS], table[KNOWN_FROM_START]
+    walls = table[WALLS]
     changed = np.empty(8 + 6, dtype=np.int64)
     count, saw_opening = 0, False
     for line in range(1 if side < 0 else 4):
@@ -412,8 +436,9 @@ def _look(maze, table, game, s):
                     table[row, at] &= ~(1 << d)
                     table[row, beyond] &= ~(1 << (d ^ 2))
                 saw_opening = True
-                _find_way_to(table, game, s, beyond, known[at] + 1)
-                _find_way_to(table, game, s, at, known[beyond] + 1)
+                _connect(table, game, s, KNOWN_FROM_START, at, beyond)
+                if game[PROVES_FROM_EXIT]:
+                    _connect(table, game, s, KNOWN_FROM_EXIT, at, beyond)
             if line > 0:
                 if is_wall:
                     break
@@ -421,11 +446,10 @@ def _look(maze, table, game, s):
 
     if count > 0:
         _lengthen(table[TO_EXIT], walls, changed, count, width, s.lists)
-        if game[KNOWS_FROM_START]:
-            _lengthen(table[FROM_START], walls, changed, count, width, s.lists)
-    if known[game[EXIT]] != FAR and not game[KNOWS_FROM_START]:
-        game[KNOWS_FROM_START] = 1
-        _search(table[FROM_START], walls, game[START], width, s.lists[3])
+        if game[PROVES_FROM_EXIT]:
+            _lengthen(table[TO_START], walls, changed, count, width, s.lists)
+    if table[KNOWN_FROM_START, game[EXIT]] != FAR:
+        _pick_end(table, game, s)
     return saw_opening or count > 0
 
 
@@ -445,13 +469,6 @@ def _close_if_used_up(table, width, cell):
             return
         table[NOT_WORTH, before] |= way_in
         cell = before
-
-
-@njit(cache=True)
-def _shortest_through(table, cell, beyond):
-    """Steps of the shortest hopeful route that crosses the wall between the two"""
-    to_exit, from_start = table[TO_EXIT], table[FROM_START]
-    return min(from_start[cell] + to_exit[beyond], from_start[beyond] + to_exit[cell]) + 1
 
 
 @njit(cache=True)
@@ -486,28 +503,30 @@ def lookouts_worth_trying(table, game, s, places):
     """Put the places of the lookouts in `places`, the one the mouse can be at soonest first. Returns how many."""
     width = game[WIDTH]
     offsets = (-width, 1, width, -1)
-    found = table[KNOWN_FROM_START, game[EXIT]] != FAR
     best = table[KNOWN_FROM_START, game[EXIT]]
+    found = best != FAR
+    near = table[KNOWN_FROM_EXIT if game[PROVES_FROM_EXIT] else KNOWN_FROM_START]
+    far = table[TO_START if game[PROVES_FROM_EXIT] else TO_EXIT]
+    can_be_shorter = table[TO_EXIT, game[START]] < best
     unseen = table[UNSEEN]
     marked = kept = 0
     for i in range(game[UNSEEN_COUNT]):
         cell = unseen[i]
         sides = table[NOT_OPEN, cell] & ~table[WALLS, cell]
-        is_worth = False
+        if not sides:
+            _close_if_used_up(table, width, cell)
+            continue
+        unseen[kept] = cell
+        kept += 1
+        if found and (not can_be_shorter or near[cell] + far[cell] > best):
+            continue
         for d in range(4):
             if sides >> d & 1:
                 beyond = cell + offsets[d]
-                if _shortest_through(table, cell, beyond) < best if found else table[EXIT_AREA, beyond]:
-                    is_worth = True
+                if far[beyond] < far[cell] if found else table[EXIT_AREA, beyond]:
+                    s.is_lookout[cell] = 1
+                    marked += 1
                     break
-        if is_worth:
-            s.is_lookout[cell] = 1
-            marked += 1
-        if is_worth or (not found and sides):
-            unseen[kept] = cell
-            kept += 1
-        else:
-            _close_if_used_up(table, width, cell)
     game[UNSEEN_COUNT] = kept
     if marked == 0 and found:
         marked = _mark_quicker(table, game, s)
@@ -548,7 +567,7 @@ def new_game(maze, width, start, exit_, s):
     table[KNOWN_FROM_START] = FAR
     table[EXIT_AREA] = 1
     _search(table[TO_EXIT], table[WALLS], exit_, width, s.lists[3])
-    _find_way_to(table, game, s, start, 0)
+    _find_way_to(table, game, s, KNOWN_FROM_START, start, 0)
     _look(maze, table, game, s)
     return table, game, clock
 
@@ -654,6 +673,8 @@ def describe(table, game, s, places, count, out):
     offsets = (-width, 1, width, -1)
     walls, not_open, known = table[WALLS], table[NOT_OPEN], table[KNOWN_FROM_START]
     to_exit = table[TO_EXIT]
+    near = table[KNOWN_FROM_EXIT if game[PROVES_FROM_EXIT] else KNOWN_FROM_START]
+    far = table[TO_START if game[PROVES_FROM_EXIT] else TO_EXIT]
     length = 2 * width
     found = known[exit_] != FAR
     exit_x, exit_y = exit_ % width, exit_ // width
@@ -670,16 +691,14 @@ def describe(table, game, s, places, count, out):
         drive, exit_steps = seconds / STEP_SECONDS, to_exit[cell]
         longer = drive + exit_steps - shortest
         unseen = into_unknown = 0
-        leads_on, best_through = False, FAR
+        leads_on = False
         for d in range(4):
             if not (not_open[cell] & ~walls[cell]) >> d & 1:
                 continue
             beyond = cell + offsets[d]
             unseen += 1
             into_unknown += known[beyond] == FAR
-            leads_on = leads_on or to_exit[beyond] < exit_steps
-            if found:
-                best_through = min(best_through, _shortest_through(table, cell, beyond))
+            leads_on = leads_on or far[beyond] < far[cell]
         seen_nearby = nearby = 0
         for row in range(max(0, y - NEARBY), min(width, y + NEARBY + 1)):
             for column in range(max(0, x - NEARBY), min(width, x + NEARBY + 1)):
@@ -712,11 +731,12 @@ def describe(table, game, s, places, count, out):
         f[15] = neighbours / 5
         f[16] = to_neighbour / FARTHEST_NEIGHBOUR
         f[17] = found
-        f[18] = (known[exit_] - best_through) / length if found else 0.0
+        f[18] = (known[exit_] - near[cell] - far[cell]) / length if found else 0.0
         f[19] = game[EXIT_AREA_CELLS] / walls.shape[0] if not found else 0.0
         f[20] = np.log(game[LOOKOUTS]) / 5
         f[21] = np.log(width / 15) / 2
         f[22] = seconds < STEP_SECONDS
+        f[23] = game[PROVES_FROM_EXIT]
 
 
 # --- A whole game (src/core/solvers/raceSolver.ts) --------------------------------------------

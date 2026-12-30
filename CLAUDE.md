@@ -69,7 +69,7 @@ starts, the page solves the maze itself.
 - **`mauze-ai-v4` scores openings, not directions**, for the mouse that explores first. Its 22 inputs are
   listed in `src/core/ai/openingFeatures.ts` and in the README, and `training/hunt_env.py` copies them and the whole
   mouse. Any change to what a value means needs a new contract version.
-- **`mauze-ai-v5` scores lookouts**, for the mouse that races the clock. Its 23 inputs are listed in
+- **`mauze-ai-v5` scores lookouts**, for the mouse that races the clock. Its 24 inputs are listed in
   `src/core/ai/lookoutFeatures.ts` and in the README, and `training/race_env.py` copies them, the whole mouse and its clock.
   The same goes for those. What a model scores is the `scores` property of its contract.
 - **The map rule never closes the last way to the exit, but with loops it can close the fastest.** `mazeMap.ts` says why.

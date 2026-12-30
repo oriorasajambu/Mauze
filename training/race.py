@@ -1,7 +1,7 @@
 """Train the network that picks where a `mauze-ai-v5` mouse looks next.
 
     npm run mazes -- --prefix train-race --size small --count 4000 --routes 5      # and medium 2400, big 400
-    npm run mazes -- --prefix validation-race --size small --count 400 --routes 5  # and medium 160, big 40, massive 8
+    npm run mazes -- --prefix validation-race --size small --count 400 --routes 5  # and medium 160, big 60, massive 12
     python training/race.py --name trial
 
 It learns as in `hunt.py`, by trying: it stops a game at some of its choices, sends the mouse to several of the lookouts,

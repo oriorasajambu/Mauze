@@ -12,7 +12,7 @@ const NEARBY = 3;
 const FARTHEST_NEIGHBOUR = 10;
 
 /**
- * What a `mauze-ai-v5` model reads about one lookout, as a `Float32Array` of length 23. It scores each of the lookouts the
+ * What a `mauze-ai-v5` model reads about one lookout, as a `Float32Array` of length 24. It scores each of the lookouts the
  * mouse chooses from, and the mouse drives towards the one with the lowest score.
  *
  * Steps are divided by `length`, which is width + height. The drive to a lookout is given in steps of 0.38 seconds. A
@@ -30,17 +30,19 @@ const FARTHEST_NEIGHBOUR = 10;
  *    9  ln(steps that 0 + 1 is longer than for the best lookout + 1) / 5
  *   10  Unseen sides / 3
  *   11  Unseen sides with a cell behind them that the mouse knows no way to / 3
- *   12  1 if a hopeful way to the exit leads through an unseen side and gets shorter with it
+ *   12  1 if the hopeful way to the far end gets shorter through an unseen side
  *   13  Share of cells with all walls seen, out of those at most 3 rows and 3 columns away
  *   14  Cells without a known way that are joined to the unseen sides, up to 24 / 24
  *   15  Other lookouts at most 3 rows plus columns away / 5
  *   16  Rows plus columns to the nearest other lookout, up to 10 / 10
  *   17  1 once the mouse knows a way to the exit
- *   18  How much shorter than the best known route one through an unseen side could be / length, or 0 before that
+ *   18  How much shorter than the best known route one could be that leaves the known openings here / length, or 0 before
+ *       that
  *   19  Share of the maze that the exit could still be reached through, or 0 once the mouse knows a way
  *   20  ln(number of cells worth a look, also those the mouse doesn't choose from) / 5
  *   21  ln(side of the maze / 15) / 2
  *   22  1 if the lookout is less than a step away
+ *   23  1 if the mouse rules out shorter routes from the exit, so that the start is the far end. Before, it is the exit.
  */
 export function describeLookouts(
   lookouts: readonly Lookout[],
@@ -97,6 +99,7 @@ export function describeLookouts(
     out[20] = Math.log(map.lookoutCount) / 5;
     out[21] = Math.log(Math.sqrt(width * height) / 15) / 2;
     out[22] = secondsFromMouse < STEP_SECONDS ? 1 : 0;
+    out[23] = map.isProvingFromExit ? 1 : 0;
     write(out, lookout);
   }
 }

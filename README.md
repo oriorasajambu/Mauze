@@ -178,8 +178,12 @@ along both diagonals, each until the first wall in the way. It turns in the open
 of a cell, so it drives a staircase of cells as **one diagonal straight**. It explores until it has proven which run is the
 **quickest**, goes back to the start and makes that run. That is nearly always the shortest route, but not always.
 
+Once the mouse knows a way to the exit, a look is only worth it where a route that is no longer could leave the openings it
+knows. It follows such routes from one end. If the exit has a **single way in**, the walls around it soon rule them all out,
+so it starts there. If it has more, it goes from the start. The other end is the "far end" below, and before that it is the exit.
+
 The model picks where to look next. A "lookout" is a cell the mouse knows a way to, with a side it hasn't seen that still
-matters. At each choice the model gets **23 numbers** for one lookout at a time, for up to 16 of them, those the mouse can
+matters. At each choice the model gets **24 numbers** for one lookout at a time, for up to 16 of them, those the mouse can
 be at soonest. It answers with **one score**, and the mouse drives to the lowest. As soon as it sees something new on the way,
 it chooses again.
 
@@ -197,16 +201,17 @@ Steps are divided by width + height unless a logarithm or a share is named.
 | `8` | Rows plus columns to the exit |
 | `9` | `ln(steps that 0 + 1 is longer than for the best lookout + 1) / 5` |
 | `10`, `11` | Sides the mouse hasn't seen, and those of them with a cell behind that it knows no way to, each out of 3 |
-| `12` | 1 if a cell behind an unseen side is nearer to the exit than the lookout |
+| `12` | 1 if a cell behind an unseen side is nearer to the far end than the lookout |
 | `13` | Share of cells with all walls seen among those at most 3 rows and 3 columns away |
 | `14` | Cells without a known way that are joined to the unseen sides, counted up to 24, out of 24 |
 | `15`, `16` | Other lookouts at most 3 rows plus columns away, out of 5, and the distance to the nearest one, up to 10, out of 10 |
 | `17` | 1 once the mouse knows a way to the exit |
-| `18` | How much shorter than the best known route one through an unseen side could be, or 0 before `17` is 1 |
+| `18` | How much shorter than the best known route one could be that leaves the known openings here, or 0 before `17` is 1 |
 | `19` | Share of the maze that the exit could still be reached through, or 0 once `17` is 1 |
 | `20` | `ln(number of cells worth a look) / 5`, counting also those past the 16 |
 | `21` | `ln(side of the maze / 15) / 2`, with `sqrt(width × height)` as the side |
 | `22` | 1 if the lookout is less than 0.38 seconds away |
+| `23` | 1 if the mouse goes from the exit, so that the start is the far end |
 
 ### The file
 
