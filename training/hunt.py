@@ -275,6 +275,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--name", default="trial")
     parser.add_argument("--rounds", type=int, default=15)
+    parser.add_argument("--codename", default="trial", help="for a model that ships, see training/README.md")
     parser.add_argument("--hidden", type=int, nargs="+", default=[64, 64])
     parser.add_argument("--temperature", type=float, default=3.0)
     parser.add_argument("--rate", type=float, default=1e-3)
@@ -318,10 +319,10 @@ def main() -> None:
         fitting = time.time() - started - gathering
         change = {size: mazes.search_steps(policy).mean() / flood[size].mean() - 1 for size, mazes in validation.items()}
         average = float(np.mean(list(change.values())))
-        save_layers(layers, RUNS / f"{args.name}-{number}.safetensors")
+        save_layers(layers, RUNS / f"{args.name}-{number}.safetensors", args.codename)
         if average < best:
             best = average
-            save_layers(layers, RUNS / f"{args.name}.safetensors")
+            save_layers(layers, RUNS / f"{args.name}.safetensors", args.codename)
         torch.save({"layers": layers, "round": number, "rounds": rounds, "best": best}, checkpoint)
         described = "  ".join(f"{size} {100 * value:+.2f}%" for size, value in change.items())
         print(

@@ -2,27 +2,33 @@
 
 This folder trains the neural mice behind **Mauze AI** in the solver list. The app never runs anything here.
 
-Three models ship with the app, **Axion**, **Baryon** and **Cypher**. [RESULTS.md](RESULTS.md) has their scores,
+Four models ship with the app, **Axion**, **Baryon**, **Cypher** and **Dexis**. [RESULTS.md](RESULTS.md) has their scores,
 and there are separate tables for mazes with [2](RESULTS-2-ROUTES.md) and [3](RESULTS-3-ROUTES.md) routes to the exit.
 
-| | Axion | Baryon | Cypher |
-| --- | --- | --- | --- |
-| Solver id | `mauze-ai` | `mauze-ai-baryon` | `mauze-ai-cypher` |
-| Contract | `mauze-ai-v1`, 7×7 | `mauze-ai-v2`, 11×11 | `mauze-ai-v3`, 11×11 and a map |
-| Training | Imitation | Imitation with a gradual start, then PPO | None: Baryon's network, unchanged |
+| | Axion | Baryon | Cypher | Dexis |
+| --- | --- | --- | --- | --- |
+| Solver id | `mauze-ai` | `mauze-ai-baryon` | `mauze-ai-cypher` | `mauze-ai-dexis` |
+| Contract | `mauze-ai-v1`, 7×7 | `mauze-ai-v2`, 11×11 | `mauze-ai-v3`, 11×11 and a map | `mauze-ai-v4`, its own cell and a map |
+| Training | Imitation | Imitation with a gradual start, then PPO | None: Baryon's network, unchanged | Trying out openings and counting the steps |
 
 On the 12,000 `compare-` mazes, Baryon's optimal ratio is 1.8 points higher on average. But it gets stuck more often
 on Massive (22 of 2,000 against 11) and takes about 1.5 times as long to solve one. That is below the bar set for it
 beforehand, and the owner chose to ship it anyway.
 
 On the same mazes, Cypher's ratio is 14.0 points above Baryon's. It solves all of them, and a Massive one takes it about
-two thirds of Baryon's time. [NOTES.md](NOTES.md) has the whole story of both.
+two thirds of Baryon's time.
+
+Dexis explores first and then runs, so its ratio can't be set against theirs. Its fast run is always the shortest route,
+and the network only makes the search before it shorter. On the 8,100
+`compare-dexis-` mazes that search was 16.7%, 11.1% and 9.5% shorter than plain flood fill's with 1, 2 and 3 routes.
+A Massive maze takes about 1.2 seconds to solve on average, and about 1.9 with one route.
+[NOTES.md](NOTES.md) has the whole story of all three.
 
 ## Codenames
 
 Each model that ships takes the next name in this list. Test runs don't use one up.
 
-**Axion** (v3), **Baryon** (v4), **Cypher** (v5), Dexis, Echelon, Fluxion, Genos, Helion, Ionis, Jovian, Kinetix, Lumina,
+**Axion** (v3), **Baryon** (v4), **Cypher** (v5), **Dexis** (v6), Echelon, Fluxion, Genos, Helion, Ionis, Jovian, Kinetix, Lumina,
 Myriad, Nexis, Omnis, Praxis, Quanta, Radian, Syntra, Talos, Umbra, Vespera, Wyvern, Xylon, Yotta,
 Zephryn.
 
@@ -130,7 +136,8 @@ and walking back, because the fast run is always the shortest route.
 ### Ship a new model
 
 1. Take the next codename and write the model's file with it:
-   `python training/trim.py <model> public/models/mauze-ai-<codename>.safetensors --codename <Codename>`.
+   `python training/trim.py <model> public/models/mauze-ai-<codename>.safetensors --codename <Codename>`. For
+   `mauze-ai-v4`, give `hunt.py` the `--codename` and copy the file of the round you picked.
 2. Add the model at the end of `BUILT_IN_MODELS` in `src/core/solvers/builtInSolver.ts`, with a new solver id and a
    `description` of 3 to 4 lines on how it works, which the app shows behind the **?** in Solver Arena. Keep the older
    models and their files, because links and exported runs name them.
@@ -153,6 +160,9 @@ python training/trim.py training/runs/d.safetensors public/models/mauze-ai-baryo
 ```bash
 npx vite-node scripts/writeCypherModel.ts public/models/mauze-ai-cypher.safetensors
 ```
+
+**Dexis is round 13 of a `hunt.py` run**, picked on mazes of its own (`validation-pick`). A new run won't give the same
+weights, because that run started from two rounds of games played with earlier settings.
 
 ## How it works
 
@@ -204,4 +214,4 @@ come from mazes the model never saw.
 | `hunt_env.py` | Python copy of the mouse that explores first, and of what its model sees |
 | `hunt.py` | The training loop for that mouse |
 | `test_*.py`, `fixtures/` | Proof that the Python copy matches the app |
-| `NOTES.md` | Settings, measurements and decisions on the way to Baryon and Cypher |
+| `NOTES.md` | Settings, measurements and decisions on the way to Baryon, Cypher and Dexis |

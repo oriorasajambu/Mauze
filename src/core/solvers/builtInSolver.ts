@@ -40,6 +40,14 @@ export const BUILT_IN_MODELS: readonly BuiltInModel[] = [
     description:
       "Baryon's network, unchanged, plus a map of every cell it has seen. A fixed rule closes each branch that the map proves doesn't hold the exit. The network is only asked when more than one way is left.",
   },
+  {
+    solverId: 'mauze-ai-dexis',
+    codename: 'Dexis',
+    name: 'Mauze AI (Dexis)',
+    filename: 'mauze-ai-dexis.safetensors',
+    description:
+      'Plays like a contest robot: it sees only the walls of its own cell. A small network picks where to explore, flood fill proves which route is the shortest, then it walks back and runs that route.',
+  },
 ];
 
 /** A solver whose weights are fetched the first time someone picks it. */

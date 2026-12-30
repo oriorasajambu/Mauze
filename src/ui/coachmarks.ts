@@ -106,8 +106,8 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'right',
     mobilePlacement: 'top',
     title: 'Live Telemetry',
-    body: 'Compare status, steps taken, cells explored, backtracks, optimal ratio, and solve time against the shortest path. With 2 or 3 routes to the exit, see which one each mouse took.',
-    note: 'When an AI mouse takes a step, a live [N, E, S, W] action logits panel appears inside this card.',
+    body: 'Compare status, steps taken, cells explored, backtracks, optimal ratio, and solve time against the shortest path. With 2 or 3 routes to the exit, see which one each mouse took. Dexis explores first and then runs, so its search and its fast run get rows of their own.',
+    note: 'When an AI mouse takes a step, a live panel with its scores appears inside this card.',
   },
   {
     id: 'canvas',
@@ -123,7 +123,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'bottom',
     mobilePlacement: 'bottom',
     title: 'AI Contract',
-    body: 'Inspect the frozen mauze-ai-v1 (257 inputs) and mauze-ai-v2 (617 inputs) tensor specs, PyTorch export snippets, and a built-in demo .safetensors model you can load or download.',
+    body: 'Inspect the frozen mauze-ai-v1 (257 inputs) and mauze-ai-v2 (617 inputs) tensor specs, what v3 and v4 do differently, PyTorch export snippets, and a built-in demo .safetensors model you can load or download.',
   },
   {
     id: 'data-actions',
