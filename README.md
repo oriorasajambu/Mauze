@@ -11,7 +11,7 @@ Everything runs on the page. There is no server, and nothing you upload leaves y
 
 - **Build a maze** in four sizes: Small (15×15), Medium (31×31, the default), Big (61×61) and Massive
   (121×121). Type a seed to get the same maze again, and turn on Animate Carve to watch it being dug.
-- **Choose 1, 2 or 3 routes to the exit.** Each one has its own length and color. See [below](#several-routes).
+- **Choose 1 to 5 routes to the exit.** Each one has its own length and color. See [below](#several-routes).
 - **Race two mice, or send one alone.** The built-in solvers are A\* (Manhattan distance),
   breadth-first search (BFS) and [Mauze AI](#mauze-ai).
 - **Compare them live:** steps taken, the time a robot would take in a real maze, cells explored, backtracks, optimal
@@ -70,8 +70,12 @@ With 2 or 3 routes, one or two walls of the same maze are opened, and the exit m
 route is at least 15% longer than the next faster one, and the slowest is at most 1.5 times as long as the fastest. The
 same seed always gives the same routes. The fastest one is shorter than the single route would be, so runs are shorter too.
 
+With 4 or 5 routes, one or two more walls are opened in the maze with 3. The routes are closer then: at least 5% apart,
+with the same limit for the slowest. In about 1 in 15 Small mazes no 5th route fits, and the exit moves once more. On the
+larger sizes that is rare.
+
 Every route is drawn in the maze as soon as it is ready, so you know the answer before a mouse moves: green for the
-shortest, red for the longest and orange for the one in between. Where routes share a passage, their colors take turns.
+shortest, red for the longest, and yellow to orange for those in between. Where routes share a passage, their colors take turns.
 They fade once the mice run, and in Mouse POV only the parts that the mouse has seen are drawn.
 
 The panel lists the length of every route in the same colors, and *Route taken* says which one a mouse ended up on, with 1 for the fastest.
@@ -96,7 +100,7 @@ pick it:
 
 **Dexis takes far more steps than Cypher, and that is the point.** Cypher walks to the first way in that it finds. Dexis
 pays for certainty: its fast run is always the shortest route. The panel counts the two apart, as *Search Steps* and
-*Fast Run Steps*. With one route there is nothing better to find, so it shows its worth with 2 or 3. On Massive, solving a
+*Fast Run Steps*. With one route there is nothing better to find, so it shows its worth with several. On Massive, solving a
 maze can take Dexis a second or more before playback starts, and longer on a phone. The AI mice solve in the background,
 so you can look around meanwhile or pick something else.
 

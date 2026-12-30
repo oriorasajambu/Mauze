@@ -56,7 +56,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'right',
     mobilePlacement: 'bottom',
     title: 'Maze Generator',
-    body: 'Pick a size preset (Small to Massive), algorithm, or deterministic seed, and choose 1, 2 or 3 routes to the exit. Toggle Animate Carve to watch walls open up—the same seed always reproduces the same maze.',
+    body: 'Pick a size preset (Small to Massive), algorithm, or deterministic seed, and choose 1 to 5 routes to the exit. Toggle Animate Carve to watch walls open up—the same seed always reproduces the same maze.',
   },
   {
     id: 'byo-ai',
@@ -106,7 +106,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'right',
     mobilePlacement: 'top',
     title: 'Live Telemetry',
-    body: 'Compare status, steps taken, cells explored, backtracks, optimal ratio, and solve time against the shortest path. With 2 or 3 routes to the exit, see which one each mouse took. Dexis explores first and then runs, so its search and its fast run get rows of their own. Search Time and Run Time are what the walk would take a robot in a real maze.',
+    body: 'Compare status, steps taken, cells explored, backtracks, optimal ratio, and solve time against the shortest path. With several routes to the exit, see which one each mouse took. Dexis explores first and then runs, so its search and its fast run get rows of their own. Search Time and Run Time are what the walk would take a robot in a real maze.',
     note: 'When an AI mouse takes a step, a live panel with its scores appears inside this card.',
   },
   {
@@ -115,7 +115,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'inset',
     mobilePlacement: 'inset',
     title: 'Maze Canvas',
-    body: 'Green dot is Start, amber square is Exit (a far dead end, or a spot with two ways in when there are 2 or 3 routes), and sky/orange dots are Mice A & B. The green line is the shortest route; with more routes, red is the longest and orange the one between. Scroll to zoom, drag to pan, press F (or Fit View) to reset, and hover any cell for coordinates.',
+    body: 'Green dot is Start, amber square is Exit (a far dead end, or a spot with two ways in when there are several routes), and sky/orange dots are Mice A & B. The green line is the shortest route; with more routes, red is the longest and yellow to orange are the ones between. Scroll to zoom, drag to pan, press F (or Fit View) to reset, and hover any cell for coordinates.',
   },
   {
     id: 'ai-contract',

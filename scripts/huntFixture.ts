@@ -10,7 +10,6 @@ import { describeOpenings } from '../src/core/ai/openingFeatures';
 import { parseSafetensors, serializeSafetensors } from '../src/core/ai/safetensors';
 import { MAZE_SIZE_PRESETS } from '../src/core/maze';
 import { createRng } from '../src/core/rng';
-import { ROUTE_COUNTS } from '../src/core/routes';
 import { createHuntSolverPlugin } from '../src/core/solvers/huntSolver';
 import { uint8ArrayToBase64 } from '../src/ui/exportRun';
 import { buildSeededRoutes } from './seededMaze';
@@ -46,7 +45,7 @@ export function buildHuntFixture() {
 
   const { small, medium, big } = MAZE_SIZE_PRESETS;
   const games = [small, medium, big].flatMap((preset) =>
-    ROUTE_COUNTS.flatMap((routes) => {
+    ([1, 2, 3] as const).flatMap((routes) => {
       const seed = `parity-hunt-${preset.key}`;
       const input = buildSeededRoutes(seed, preset, routes);
       return choosers.map(([chooser, choose]) => {

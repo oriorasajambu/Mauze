@@ -7,7 +7,6 @@ import {
   carveBetween,
   computeBfsDistances,
   directionBetween,
-  getAccessibleNeighbors,
   hasWallByIndex,
   isDeadEnd,
   neighborIndex,
@@ -15,11 +14,12 @@ import {
   reconstructPath,
 } from './maze';
 import type { Rng } from './rng';
+import { type Detour, closeDeadEnds, findSingleDetours, neighborsIn } from './routeGraph';
 
 /** How many ways lead from the start to the exit. A generated maze has one. */
-export type RouteCount = 1 | 2 | 3;
+export type RouteCount = 1 | 2 | 3 | 4 | 5;
 
-export const ROUTE_COUNTS: readonly RouteCount[] = [1, 2, 3];
+export const ROUTE_COUNTS: readonly RouteCount[] = [1, 2, 3, 4, 5];
 export const DEFAULT_ROUTE_COUNT: RouteCount = 1;
 
 export interface RouteLook {
@@ -30,16 +30,23 @@ export interface RouteLook {
 const SHORTEST: RouteLook = { name: 'Shortest', color: '#22c55e' };
 const MIDDLE: RouteLook = { name: 'Middle', color: '#f97316' };
 const LONGEST: RouteLook = { name: 'Longest', color: '#ef4444' };
+const LIME = '#bef264';
+const YELLOW = '#eab308';
+const ORANGE = '#f97316';
 
 /** What the routes of a maze are called and drawn in, fastest first. */
 export const ROUTE_LOOKS: Record<RouteCount, readonly RouteLook[]> = {
   1: [SHORTEST],
   2: [SHORTEST, LONGEST],
   3: [SHORTEST, MIDDLE, LONGEST],
+  4: [SHORTEST, { name: '2nd', color: YELLOW }, { name: '3rd', color: ORANGE }, LONGEST],
+  5: [SHORTEST, { name: '2nd', color: LIME }, { name: '3rd', color: YELLOW }, { name: '4th', color: ORANGE }, LONGEST],
 };
 
-/** Every route is at least this many times as long as the next faster one. */
+/** With 2 or 3 routes, every route is at least this many times as long as the next faster one. */
 export const MIN_ROUTE_GAP = 1.15;
+/** The same with 4 or 5 routes, which would not fit into the spread otherwise */
+export const MIN_ROUTE_GAP_OF_MANY = 1.05;
 /** The slowest route is at most this many times as long as the fastest. */
 export const MAX_ROUTE_SPREAD = 1.5;
 /** The two ways into the exit part within this share of the faster one. */
@@ -50,6 +57,10 @@ const TOP_EXIT_FRACTION = 0.1;
 const EXITS_PER_START = 5;
 /** Far above need: 20 starts were the most that 3,260 test mazes took. A spread of 1.35 would need far more. */
 const MAX_STARTS = 500;
+/** How often a 5th route is looked for on top of another 4th one before the exit has to move */
+const FOURTHS_TRIED = 15;
+/** How often the exit moves before the start does too */
+const EXITS_FOR_FIRST_START = 5;
 
 export interface AddedRoutes {
   start: number;
@@ -68,23 +79,21 @@ interface ExitChoice {
   fork: number;
 }
 
-/** A wall whose opening gives one of the two routes a detour of `length` steps from start to exit */
-interface Detour {
-  from: number;
-  to: number;
-  length: number;
-}
-
 /**
  * Open walls in a maze without loops until exactly `count` routes lead from the start to the exit.
  *
+ * `start` is kept if any exit suits it, and drawn again from `rng` if none does.
+ */
+export function addRoutes(maze: MazeGrid, start: number, count: Exclude<RouteCount, 1>, rng: Rng): AddedRoutes {
+  return count === 2 || count === 3 ? addFewRoutes(maze, start, count, rng) : addManyRoutes(maze, start, count, rng);
+}
+
+/**
  * The exit moves to a dead end that gets a second door. Two routes reach it and there is no third, because
  * without its exit the maze is still a tree. A third route comes from one more opening, between side branches of
  * one of the two. It is always looked for, so the maze with two routes is the one with three, less that opening.
- *
- * `start` is kept if any exit suits it, and drawn again from `rng` if none does.
  */
-export function addRoutes(maze: MazeGrid, start: number, count: 2 | 3, rng: Rng): AddedRoutes {
+function addFewRoutes(maze: MazeGrid, start: number, count: 2 | 3, rng: Rng): AddedRoutes {
   for (let attempt = 0; attempt < MAX_STARTS; attempt++) {
     const origin = attempt === 0 ? start : pickRandomStart(maze, rng);
     const { distances, parents } = computeBfsDistances(maze, origin);
@@ -108,6 +117,54 @@ export function addRoutes(maze: MazeGrid, start: number, count: 2 | 3, rng: Rng)
     }
   }
   throw new Error(`No start in this ${maze.width}x${maze.height} maze has an exit with several routes.`);
+}
+
+/**
+ * The maze with three routes, plus one opening for the 4th and one for the 5th. Both are always looked for, so the maze
+ * with four routes is the one with five, less an opening. If they don't fit, the exit moves, and later the start.
+ *
+ * The random numbers for all this come from a fork, taken after those for the three routes.
+ */
+function addManyRoutes(maze: MazeGrid, start: number, count: 4 | 5, rng: Rng): AddedRoutes {
+  const wallsBefore = maze.walls.slice();
+  let base = addFewRoutes(maze, start, 3, rng);
+  const moreRng = rng.fork('more');
+  for (let attempt = 1; attempt <= MAX_STARTS; attempt++) {
+    const extra = findTwoMore(maze, base, moreRng)?.slice(0, count - 3);
+    if (extra) {
+      for (const { from, to } of extra) carveBetween(maze, from, to);
+      return {
+        ...base,
+        routeLengths: [...base.routeLengths, ...extra.map(({ length }) => length)].sort((a, b) => a - b),
+        opened: [...base.opened, ...extra.map(({ from, to }): [number, number] => [from, to])],
+      };
+    }
+    maze.walls.set(wallsBefore);
+    const origin = attempt < EXITS_FOR_FIRST_START ? start : pickRandomStart(maze, moreRng);
+    base = addFewRoutes(maze, origin, 3, moreRng);
+  }
+  throw new Error(`No exit in this ${maze.width}x${maze.height} maze has ${count} routes.`);
+}
+
+/** A 4th route, and a 5th on top of it. Leaves the maze as it is. */
+function findTwoMore(maze: MazeGrid, { start, exit, routeLengths }: AddedRoutes, rng: Rng): [Detour, Detour] | null {
+  const isWellSpread = (lengths: readonly number[]) => areWellSpread(lengths, MIN_ROUTE_GAP_OF_MANY);
+  const wallsBefore = maze.walls.slice();
+  const longest = routeLengths[0] * MAX_ROUTE_SPREAD;
+  let tried = 0;
+  for (const fourth of findSingleDetours(maze, start, exit, longest, rng)) {
+    const lengths = [...routeLengths, fourth.length];
+    if (!isWellSpread(lengths)) continue;
+    if (++tried > FOURTHS_TRIED) break;
+    carveBetween(maze, fourth.from, fourth.to);
+    for (const fifth of findSingleDetours(maze, start, exit, longest, rng)) {
+      if (!isWellSpread([...lengths, fifth.length])) continue;
+      maze.walls.set(wallsBefore);
+      return [fourth, fifth];
+    }
+    maze.walls.set(wallsBefore);
+  }
+  return null;
 }
 
 /**
@@ -142,25 +199,6 @@ export function findRoutes(maze: MazeGrid, start: number, exit: number, routeLen
   return isAsExpected ? routes : [reconstructPath(computeBfsDistances(maze, start).parents, start, exit)];
 }
 
-/** 1 for every cell that is left after closing the dead ends one by one, except for the start and the exit. */
-function closeDeadEnds(maze: MazeGrid, start: number, exit: number): Uint8Array {
-  const open = new Uint8Array(maze.walls.length).fill(1);
-  for (let cell = 0; cell < open.length; cell++) {
-    let at = cell;
-    while (open[at] === 1 && at !== start && at !== exit) {
-      const neighbors = neighborsIn(maze, open, at);
-      if (neighbors.length > 1) break;
-      open[at] = 0;
-      if (neighbors.length === 1) at = neighbors[0];
-    }
-  }
-  return open;
-}
-
-function neighborsIn(maze: MazeGrid, open: Uint8Array, cell: number): number[] {
-  return getAccessibleNeighbors(maze, cell).filter((neighbor) => open[neighbor] === 1);
-}
-
 /** Which route `path` is, 1 for the fastest, or null if it is none of them. No two routes are equally long. */
 export function routeTaken(path: readonly number[], routeLengths: readonly number[]): number | null {
   const index = routeLengths.indexOf(path.length - 1);
@@ -175,9 +213,9 @@ export function withOpenings(events: readonly CarveEvent[], width: number, opene
   );
 }
 
-function areWellSpread(lengths: readonly number[]): boolean {
+function areWellSpread(lengths: readonly number[], minGap = MIN_ROUTE_GAP): boolean {
   const sorted = [...lengths].sort((a, b) => a - b);
-  const isApart = sorted.every((length, i) => i === 0 || length >= sorted[i - 1] * MIN_ROUTE_GAP);
+  const isApart = sorted.every((length, i) => i === 0 || length >= sorted[i - 1] * minGap);
   return isApart && sorted[sorted.length - 1] <= sorted[0] * MAX_ROUTE_SPREAD;
 }
 

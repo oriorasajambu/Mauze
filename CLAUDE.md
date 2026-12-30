@@ -12,7 +12,7 @@ npm test                               # vitest run
 npx vitest run tests/core.test.ts      # one file
 npm run build                          # tsc --noEmit, then vite build; the only type check there is
 npm run benchmark -- --mazes 20        # quick score of the built-in models; without the flag it rewrites RESULTS.md
-npm run benchmark -- --routes 2        # the same with 2 or 3 routes to the exit; rewrites RESULTS-2-ROUTES.md or -3-
+npm run benchmark -- --routes 2        # the same with 2 to 5 routes to the exit; rewrites RESULTS-2-ROUTES.md and so on
 npm run compare -- a.safetensors b.safetensors   # models on the same mazes; --prefix compare is for final decisions only
 ```
 
@@ -54,7 +54,9 @@ starts, the page solves the maze itself.
   `Math.random()`. Adding, removing or reordering `rng` calls in a generator, `pickRandomStart` or
   `pickFarthestDeadEndExit` changes the maze behind every link already shared. So does renaming the
   `'generator'`, `'placement'` and `'routes'` forks in `main.ts`. `src/core/routes.ts` opens the walls for 2 and 3 routes,
-  and any change to its picks or limits changes the mazes behind links with `routes=2` or `routes=3`.
+  and any change to its picks or limits changes the mazes behind links with `routes=2` or `routes=3`. For 4 and 5 routes it
+  adds one or two openings to the maze with 3, with random numbers from its own `'more'` fork, and `routeGraph.ts` counts
+  the ways. The same goes for those.
 - **Wall bits are N=1, E=2, S=4, W=8**, one byte per cell, row by row. A set bit is a wall. A wall belongs to
   two cells, so change it only with `carveWall` or `carveBetween`. Exported runs store these bytes as they are.
 - **`mauze-ai-v1` is frozen.** People train models against the 257 inputs and the N, E, S, W output order in
@@ -68,7 +70,7 @@ starts, the page solves the maze itself.
   listed in `src/core/ai/openingFeatures.ts` and in the README, and `training/hunt_env.py` copies them and the whole
   mouse. Any change to what a value means needs a new contract version.
 - **The map rule never closes the last way to the exit, but with loops it can close the fastest.** `mazeMap.ts` says why.
-  `tests/mazeMap.test.ts` checks it on mazes with 2 and 3 routes. Give any other kind of loop its own check there.
+  `tests/mazeMap.test.ts` checks it on mazes with 2 to 5 routes. Give any other kind of loop its own check there.
 - **The hunt mouse knows only the walls of cells it has been in.** `ExploreMap` reads a wall nowhere but in `enter`.
   `tests/hunt.test.ts` changes every wall the mouse never saw and expects the same walk. Choosing openings badly may cost
   steps, but never the shortest fast run.
