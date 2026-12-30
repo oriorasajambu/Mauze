@@ -72,13 +72,17 @@ starts, the page solves the maze itself.
 - **`mauze-ai-v5` scores lookouts**, for the mouse that races the clock. Its 24 inputs are listed in
   `src/core/ai/lookoutFeatures.ts` and in the README, and `training/race_env.py` copies them, the whole mouse and its clock.
   The same goes for those. What a model scores is the `scores` property of its contract.
+- **`mauze-ai-v6` is `mauze-ai-v5` for a mouse that questions its route.** `QuestionMap` changes only the order in which
+  `RaceMap` asks for looks: back through the exit's other way in, then along the first path. So its fast run is proven the
+  same way. It has no Python copy, because nothing trains it. Anything it does has to come from what it has seen: it doesn't
+  get the number of routes, and `tests/race.test.ts` and `tests/question.test.ts` check it against a mouse worked out plainly.
 - **The map rule never closes the last way to the exit, but with loops it can close the fastest.** `mazeMap.ts` says why.
   `tests/mazeMap.test.ts` checks it on mazes with 2 to 5 routes. Give any other kind of loop its own check there.
 - **The hunt mouse knows only the walls of cells it has been in.** `ExploreMap` reads a wall nowhere but in `enter`.
   `tests/hunt.test.ts` changes every wall the mouse never saw and expects the same walk. Choosing openings badly may cost
   steps, but never the shortest fast run.
 - **The race mouse knows only the walls it has seen**, from its own cell and up to 7 cells ahead, straight on and along both
-  diagonals. `RaceMap` reads a wall nowhere but in `look`. `tests/race.test.ts` turns over the walls it never saw and expects
+  diagonals. `RaceMap` reads a wall nowhere but in `look`, and `QuestionMap` reads none. `tests/race.test.ts` turns over the walls it never saw and expects
   the same walk. Echelon is such a mouse. Choosing lookouts badly may cost time, but never the quickest fast run.
 - **`DriveSearch` and `timeRun(run, 'diagonal')` follow the same rules**, so the time a mouse plans with is the one it gets.
   Tests check both against a search written another way. Change them together.

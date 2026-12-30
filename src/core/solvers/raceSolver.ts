@@ -1,4 +1,5 @@
 import type { LookoutChoice, LookoutChooser } from '../ai/lookoutChoice';
+import { QuestionMap } from '../ai/questionMap';
 import { RaceMap } from '../ai/raceMap';
 import type { MousePlace } from '../driveSearch';
 import type { MoveChoice, MoveLeg, SolveEvent } from '../events';
@@ -7,6 +8,8 @@ import type { AiTerminationReason } from './safetensorsSolver';
 
 export interface RaceSolverOptions extends Omit<MazeSolverPlugin, 'solve' | 'modelSource'> {
   chooseLookout: LookoutChooser;
+  /** Whether it tries the other way into the exit, and then its first path again. See `QuestionMap`. */
+  questionsItsRoute?: boolean;
   /** Recorded with every run, for a mouse with a model */
   modelMeta?: Record<string, unknown>;
 }
@@ -18,15 +21,21 @@ export interface RaceSolverOptions extends Omit<MazeSolverPlugin, 'solve' | 'mod
  * `chooseLookout` decides where it looks next. A poor choice costs time but cannot make the final run slower.
  *
  * It needs neither a step cap nor a loop guard: every choice ends in a cell that has a wall it has not seen, so it runs
- * out of them.
+ * out of them. The one exception is the drive to the start of a mouse that questions its route, which it makes once.
  */
-export function createRaceSolverPlugin({ chooseLookout, modelMeta, ...details }: RaceSolverOptions): MazeSolverPlugin {
+export function createRaceSolverPlugin({
+  chooseLookout,
+  questionsItsRoute = false,
+  modelMeta,
+  ...details
+}: RaceSolverOptions): MazeSolverPlugin {
+  const MouseMap = questionsItsRoute ? QuestionMap : RaceMap;
   return {
     ...details,
 
     solve({ maze, start, exit, shortestPathLength }: SolverRunInput): SolverRunOutput {
       const t0 = performance.now();
-      const map = new RaceMap(maze, start, exit);
+      const map = new MouseMap(maze, start, exit);
       const offsets = [-maze.width, 1, maze.width, -1];
       const hasBeenIn = new Uint8Array(maze.width * maze.height);
       const events: SolveEvent[] = [{ type: 'explore', cell: start, parent: -1, branched: false, frontierAdded: [] }];

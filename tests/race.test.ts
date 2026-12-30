@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { buildSeededRoutes } from '../scripts/seededMaze';
 import { type LookoutChooser, chooseCloseFirst } from '../src/core/ai/lookoutChoice';
 import { type Lookout, MOST_LOOKOUTS, RaceMap } from '../src/core/ai/raceMap';
-import { DriveSearch, type MousePlace } from '../src/core/driveSearch';
+import { DriveSearch } from '../src/core/driveSearch';
 import { timeRun } from '../src/core/driving';
-import type { SolveEvent } from '../src/core/events';
-import { SIGHT_CELLS } from '../src/core/frontSensor';
 import {
   DIRECTIONS,
   E,
@@ -17,16 +15,16 @@ import {
   computeBfsDistances,
   createMazeGrid,
   getAccessibleNeighbors,
-  hasWallByIndex,
   neighborIndex,
   oppositeDir,
 } from '../src/core/maze';
 import { createRng } from '../src/core/rng';
 import { ROUTE_COUNTS } from '../src/core/routes';
 import { createRaceSolverPlugin } from '../src/core/solvers/raceSolver';
-import type { SolverRunInput, SolverRunOutput } from '../src/core/solvers/registry';
+import type { SolverRunInput } from '../src/core/solvers/registry';
+import { createPlainMouse, movesOf, movesOn, plainView, quickestSeconds } from './plainMouse';
 
-function createRacer(chooseLookout: LookoutChooser) {
+function createRacer(chooseLookout: LookoutChooser, questionsItsRoute = false) {
   return createRaceSolverPlugin({
     id: 'racer',
     name: 'Racer',
@@ -34,6 +32,7 @@ function createRacer(chooseLookout: LookoutChooser) {
     category: 'classic',
     description: 'For tests',
     chooseLookout,
+    questionsItsRoute,
   });
 }
 
@@ -41,35 +40,6 @@ function createRacer(chooseLookout: LookoutChooser) {
 function createRandomChooser(seed: string): LookoutChooser {
   const rng = createRng(seed);
   return (lookouts) => ({ lookout: rng.pick(lookouts) });
-}
-
-type Move = Extract<SolveEvent, { type: 'move' }>;
-const movesOf = ({ events }: SolverRunOutput) => events.filter((event): event is Move => event.type === 'move');
-const movesOn = (run: SolverRunOutput, leg: Move['leg']) => movesOf(run).filter((move) => move.leg === leg);
-
-/** For a mouse that knows every wall. `tests/driveSearch.test.ts` checks this search against another one. */
-function quickestSeconds({ maze, start, exit }: SolverRunInput): number {
-  const search = new DriveSearch(maze.walls, maze.width);
-  search.startFrom({ cell: start, side: null }, { cell: exit });
-  return search.reachTarget();
-}
-
-/** The walls a mouse sees on its way into `cell`, worked out plainly. Each is named by the side it is seen from. */
-function plainView(maze: MazeGrid, { cell, side }: MousePlace): { from: number; d: number }[] {
-  const seen = [0, 1, 2, 3].map((d) => ({ from: cell, d }));
-  if (side === null) return seen;
-  const [left, right] = [(side + 3) % 4, (side + 1) % 4];
-  const ahead = new Array<number>(SIGHT_CELLS + 1).fill(side);
-  const along = (corner: number) => Array.from({ length: 2 * SIGHT_CELLS }, (_, i) => (i % 2 === 0 ? corner : side));
-  for (const line of [ahead, along(left), along(right)]) {
-    let from = cell;
-    for (const d of line) {
-      seen.push({ from, d });
-      if (hasWallByIndex(maze, from, DIRECTIONS[d])) break;
-      from = neighborIndex(maze, from, DIRECTIONS[d]);
-    }
-  }
-  return seen;
 }
 
 const nameWall = (maze: MazeGrid, from: number, d: number) =>
@@ -80,11 +50,14 @@ const everyCase = (Object.keys(MAZES_PER_SIZE) as MazeSizeKey[]).flatMap((size) 
   ROUTE_COUNTS.map((routes) => ({ size, routes })),
 );
 
-describe('A mouse that races the clock', () => {
+describe.each([
+  { mouse: 'A mouse that races the clock', questionsItsRoute: false },
+  { mouse: 'A mouse that also questions its route', questionsItsRoute: true },
+])('$mouse', ({ questionsItsRoute }) => {
   it.each(everyCase)('always makes the quickest run on $size with $routes route(s)', ({ size, routes }) => {
     for (let i = 0; i < MAZES_PER_SIZE[size]; i++) {
       const input = buildSeededRoutes(`race-${size}-${i}`, MAZE_SIZE_PRESETS[size], routes);
-      const run = createRacer(chooseCloseFirst).solve(input);
+      const run = createRacer(chooseCloseFirst, questionsItsRoute).solve(input);
 
       expect(run.metrics.solved).toBe(true);
       expect(timeRun(run, 'diagonal').run).toBeCloseTo(quickestSeconds(input), 9);
@@ -94,7 +67,7 @@ describe('A mouse that races the clock', () => {
   it.each(ROUTE_COUNTS)('proves the same run with random choices, on mazes with %i route(s)', (routes) => {
     for (let i = 0; i < 60; i++) {
       const input = buildSeededRoutes(`race-random-${i}`, MAZE_SIZE_PRESETS.small, routes);
-      const run = createRacer(createRandomChooser(`${i}`)).solve(input);
+      const run = createRacer(createRandomChooser(`${i}`), questionsItsRoute).solve(input);
       expect(timeRun(run, 'diagonal').run).toBeCloseTo(quickestSeconds(input), 9);
     }
   });
@@ -102,7 +75,7 @@ describe('A mouse that races the clock', () => {
   // Rare: in 30 of the first 2,000 of these mazes. The check by steps alone would miss some of them.
   it.each([327, 336, 407, 554, 590, 643, 687, 708])('takes a longer route where that is quicker, in maze %i', (i) => {
     const input = buildSeededRoutes(`race-longer-${i}`, MAZE_SIZE_PRESETS.small, 5);
-    const run = createRacer(chooseCloseFirst).solve(input);
+    const run = createRacer(chooseCloseFirst, questionsItsRoute).solve(input);
     expect(run.metrics.legSteps!.run).toBeGreaterThan(input.shortestPathLength);
     expect(timeRun(run, 'diagonal').run).toBeCloseTo(quickestSeconds(input), 9);
   });
@@ -110,7 +83,7 @@ describe('A mouse that races the clock', () => {
   it('walks every step: explores from the start, returns to it, and runs to the exit', () => {
     const input = buildSeededRoutes('race-walk', MAZE_SIZE_PRESETS.medium, 3);
     const { maze, start, exit } = input;
-    const run = createRacer(chooseCloseFirst).solve(input);
+    const run = createRacer(chooseCloseFirst, questionsItsRoute).solve(input);
     const moves = movesOf(run);
 
     let cell = start;
@@ -140,7 +113,7 @@ describe('A mouse that races the clock', () => {
       const input = buildSeededRoutes(`race-looks-${i}`, MAZE_SIZE_PRESETS.small, routes);
       const { maze, start } = input;
       const seen = new Set(plainView(maze, { cell: start, side: null }).map(({ from, d }) => nameWall(maze, from, d)));
-      for (const { from, to, leg, looks } of movesOf(createRacer(chooseCloseFirst).solve(input))) {
+      for (const { from, to, leg, looks } of movesOf(createRacer(chooseCloseFirst, questionsItsRoute).solve(input))) {
         const isSeen = [0, 1, 2, 3].every((d) => neighborIndex(maze, to, DIRECTIONS[d]) === -1 || seen.has(nameWall(maze, to, d)));
         expect(looks === true).toBe(leg === 'explore' && !isSeen);
         if (leg !== 'explore') continue;
@@ -155,7 +128,7 @@ describe('A mouse that races the clock', () => {
     for (let i = 0; i < 30; i++) {
       const input = buildSeededRoutes(`race-blind-${i}`, MAZE_SIZE_PRESETS.small, routes);
       const { maze, start } = input;
-      const run = createRacer(chooseCloseFirst).solve(input);
+      const run = createRacer(chooseCloseFirst, questionsItsRoute).solve(input);
 
       const seen = new Set(plainView(maze, { cell: start, side: null }).map(({ from, d }) => nameWall(maze, from, d)));
       for (const { from, to } of movesOn(run, 'explore')) {
@@ -175,7 +148,7 @@ describe('A mouse that races the clock', () => {
         }
       }
       expect(changed).toBeGreaterThan(0);
-      expect(movesOf(createRacer(chooseCloseFirst).solve({ ...input, maze: scrambled }))).toEqual(movesOf(run));
+      expect(movesOf(createRacer(chooseCloseFirst, questionsItsRoute).solve({ ...input, maze: scrambled }))).toEqual(movesOf(run));
     }
   });
 
@@ -184,7 +157,7 @@ describe('A mouse that races the clock', () => {
     carveWall(maze, 0, 0, E);
     carveWall(maze, 1, 0, S);
     const input: SolverRunInput = { maze, start: 0, exit: 15, shortestPathLength: 0, rng: createRng('walled-in') };
-    const run = createRacer(chooseCloseFirst).solve(input);
+    const run = createRacer(chooseCloseFirst, questionsItsRoute).solve(input);
 
     expect(run.metrics).toMatchObject({ solved: false, optimalPathRatio: 0 });
     expect(run.finalPath).toEqual([]);
@@ -193,7 +166,7 @@ describe('A mouse that races the clock', () => {
 
   it('has nothing to do if it starts at the exit', () => {
     const { maze, start, rng } = buildSeededRoutes('race-at-exit', MAZE_SIZE_PRESETS.small, 1);
-    const run = createRacer(chooseCloseFirst).solve({ maze, start, exit: start, shortestPathLength: 0, rng });
+    const run = createRacer(chooseCloseFirst, questionsItsRoute).solve({ maze, start, exit: start, shortestPathLength: 0, rng });
     expect(run.metrics).toMatchObject({ solved: true, stepsTaken: 0, optimalPathRatio: 1 });
     expect(run.finalPath).toEqual([start]);
   });
@@ -226,28 +199,10 @@ describe('The map of a racing mouse', () => {
       const { maze, start, exit } = buildSeededRoutes(`race-map-${i}`, MAZE_SIZE_PRESETS.small, routes);
       const map = new RaceMap(maze, start, exit);
       const choose = createRandomChooser(`map-${i}`);
-      const hopeful = createMazeGrid(maze.width, maze.height, 0);
-      const known = createMazeGrid(maze.width, maze.height);
-      for (let cell = 0; cell < maze.walls.length; cell++) {
-        for (const dir of DIRECTIONS) if (neighborIndex(maze, cell, dir) === -1) hopeful.walls[cell] |= dir;
-      }
-      const mouse: MousePlace = { cell: start, side: null };
-      const look = () => {
-        for (const { from, d } of plainView(maze, mouse)) {
-          const beyond = neighborIndex(maze, from, DIRECTIONS[d]);
-          if (beyond === -1) continue;
-          if (hasWallByIndex(maze, from, DIRECTIONS[d])) {
-            hopeful.walls[from] |= DIRECTIONS[d];
-            hopeful.walls[beyond] |= oppositeDir(DIRECTIONS[d]);
-          } else {
-            known.walls[from] &= ~DIRECTIONS[d];
-            known.walls[beyond] &= ~oppositeDir(DIRECTIONS[d]);
-          }
-        }
-        map.look(mouse);
-      };
+      const plain = createPlainMouse(maze, start);
+      const { mouse, known, hopeful } = plain;
+      map.look(mouse);
 
-      look();
       for (let lookouts = map.lookoutsWorthTrying(mouse); lookouts.length > 0; lookouts = map.lookoutsWorthTrying(mouse)) {
         const { distances } = computeBfsDistances(known, start);
         const toExit = computeBfsDistances(hopeful, exit).distances;
@@ -293,9 +248,8 @@ describe('The map of a racing mouse', () => {
 
         const { lookout } = choose(lookouts, map);
         for (const next of map.cellsTo(lookout)) {
-          mouse.side = DIRECTIONS.findIndex((dir) => neighborIndex(maze, mouse.cell, dir) === next);
-          mouse.cell = next;
-          look();
+          plain.goTo(next);
+          map.look(mouse);
         }
       }
     }

@@ -1,4 +1,13 @@
-import { MAUZE_AI_V1, MAUZE_AI_V2, MAUZE_AI_V3, MAUZE_AI_V4, MAUZE_AI_V5, MODEL_CONTRACTS, WINDOW_CONTRACTS } from '../core/ai/contract';
+import {
+  MAUZE_AI_V1,
+  MAUZE_AI_V2,
+  MAUZE_AI_V3,
+  MAUZE_AI_V4,
+  MAUZE_AI_V5,
+  MAUZE_AI_V6,
+  MODEL_CONTRACTS,
+  WINDOW_CONTRACTS,
+} from '../core/ai/contract';
 import type { AiModelMetadata } from '../core/ai/inference';
 import type { MoveLeg } from '../core/events';
 import type { MazeGeneratorPlugin } from '../core/generators/registry';
@@ -622,7 +631,7 @@ export class Controls {
       <div id="mz-contract-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm items-center justify-center p-4">
         <div class="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-slate-900 border border-slate-700/90 shadow-2xl overflow-hidden select-text">
           <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-slate-900/95 shrink-0">
-            <div class="flex items-center gap-2.5">
+            <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
               ${MODEL_CONTRACTS.map(
                 ({ version }) =>
                   `<span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/35">${version}</span>`,
@@ -656,6 +665,8 @@ export class Controls {
               <code class="font-mono text-violet-300">${MAUZE_AI_V5.version}</code> is that game by the clock. The mouse sees ahead,
               straight on and along both diagonals, and cuts corners. The model gets ${MAUZE_AI_V5.observationDim} numbers about one place to look
               from at a time, and the mouse drives to the lowest score. The README lists those numbers too.
+              <code class="font-mono text-violet-300">${MAUZE_AI_V6.version}</code> has the same inputs, for a mouse that questions
+              its route: it goes back through the exit's other way in, compares, and then tries its first path again.
             </p>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">

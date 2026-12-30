@@ -205,7 +205,7 @@ describe('Choosing a contract', () => {
     );
 
   it('widens the window in mauze-ai-v2 and adds the map in mauze-ai-v3', () => {
-    const direction = { answerDim: 4, scores: 'directions' };
+    const direction = { answerDim: 4, scores: 'directions', questionsItsRoute: false };
     const narrow = { windowSize: 7, patchCells: 49, observationDim: 257, ...direction };
     const wide = { windowSize: 11, patchCells: 121, observationDim: 617, ...direction };
     expect(MAUZE_AI_V1).toEqual({ version: 'mauze-ai-v1', ...narrow, usesMap: false });
@@ -246,7 +246,7 @@ describe('Choosing a contract', () => {
     }
     expect(compileMauzeAiModel(build(MAUZE_AI_V1.observationDim)).contract).toBe(MAUZE_AI_V1);
     expect(() => compileMauzeAiModel(build(257, { contract: 'mauze-ai-v9' }))).toThrow(
-      /Unsupported model contract "mauze-ai-v9".*"mauze-ai-v1" or "mauze-ai-v2" or "mauze-ai-v3" or "mauze-ai-v4" or "mauze-ai-v5"/,
+      /Unsupported model contract "mauze-ai-v9".*"mauze-ai-v1" or "mauze-ai-v2" or "mauze-ai-v3" or "mauze-ai-v4" or "mauze-ai-v5" or "mauze-ai-v6"/,
     );
   });
 
