@@ -3,6 +3,35 @@
 Working notes, so that anyone can pick the work up where it stopped. The finished method belongs in
 [README.md](README.md). The newest model comes first.
 
+# Echelon
+
+**Echelon races the clock.** It explores and then runs like Dexis, but it goes by seconds. It sees up to 7 cells ahead,
+straight on and along both diagonals, it drives diagonals, and it proves that its fast run is the quickest one.
+
+## Why this way
+
+- **Seeing ahead alone gains little.** It saves stops, but the mouse still has to drive to the same places. The gain comes
+  from where it goes.
+- **What to rule out, and from which end, matters most.** Once the mouse knows a way to the exit, only a few places can
+  still lead to a better one. A first version listed every wall that any shorter route could cross, from either end, and
+  searched about a tenth longer than Dexis on Big with 3 to 5 routes. Now the mouse follows the routes that could still be
+  shorter from one end, up to where they leave the openings it knows. With one route the exit is a dead end, and starting
+  there is far quicker. With several it has two ways in, and the start is the better end. The mouse can tell which it is.
+- **Time is checked last.** The steps settle nearly everything and are cheap to follow. A longer route is quicker in 1% of the
+  Small mazes with 4 routes and in 4% with 5.
+
+## The training
+
+`race.py` evolves the weights of a single layer by whole games. That came last, after what works for Dexis had failed:
+
+- **Learning from single choices made it slower.** On top of the evolved weights, a network of 64 and 64 units trained on
+  43,600 choices gained 4% on the close-first rule where the weights alone had gained 10%. With the first version's looser
+  list of places it had looked fine, because then there were poor choices to unlearn.
+- **Trying one weight at a time on whole games** showed what those choices had hidden. Leaning towards places where most
+  walls are seen already, so that no corner is left behind, was worth 3% by itself.
+- **A unit for each part of the search** (to the exit, and the proof from either end) gained nothing clear in 40
+  generations: 0.3% on Small and nothing on Medium and Big.
+
 # Dexis
 
 **Outcome: Dexis passed the bar on average over the three route counts.** A Massive maze with one route takes longer than
