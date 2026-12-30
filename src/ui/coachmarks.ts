@@ -1,6 +1,6 @@
 export const COACHMARKS_STORAGE_KEY = 'mauze:coachmarks';
 /** Raise it together with the `addedIn` of a new step. People who finished an older tour then see only that step, once. */
-export const COACHMARKS_VERSION = 2;
+export const COACHMARKS_VERSION = 3;
 
 export type CoachmarksStatus = 'completed' | 'skipped';
 
@@ -75,6 +75,16 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     body: 'Pair Mouse A (sky) and Mouse B (orange) to race classical solvers (A*, BFS) against built-in or custom Mauze AI models—or pick None for a solo run.',
   },
   {
+    id: 'thoughts',
+    targetSelector: '#mz-card-solver-arena',
+    preferredPlacement: 'right',
+    mobilePlacement: 'bottom',
+    title: 'A Mouse That Thinks Out Loud',
+    body: 'Pick Fluxion and release it. It questions its own route: it counts its first path, tries the exit’s other way in backward, then looks for shortcuts. Its newest thought shows over the maze, and all of them stay in a list under the stats.',
+    note: 'Choose 2 to 5 routes to the exit. With one route there is no other way in to try.',
+    addedIn: 3,
+  },
+  {
     id: 'mouse-pov',
     targetSelector: '#mz-pov-toggle',
     preferredPlacement: 'right',
@@ -106,7 +116,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'right',
     mobilePlacement: 'top',
     title: 'Live Telemetry',
-    body: 'Compare status, steps taken, cells explored, backtracks, optimal ratio, and solve time against the shortest path. With several routes to the exit, see which one each mouse took. Dexis and Echelon explore first and then run, so their search and their fast run get rows of their own. Search Time and Run Time are what the walk would take a robot in a real maze.',
+    body: 'Compare status, steps taken, cells explored, backtracks, optimal ratio, and solve time against the shortest path. With several routes to the exit, see which one each mouse took. Dexis, Echelon and Fluxion explore first and then run, so their search and their fast run get rows of their own. Search Time and Run Time are what the walk would take a robot in a real maze.',
     note: 'When an AI mouse takes a step, a live panel with its scores appears inside this card.',
   },
   {
@@ -123,7 +133,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'bottom',
     mobilePlacement: 'bottom',
     title: 'AI Contract',
-    body: 'Inspect the frozen mauze-ai-v1 (257 inputs) and mauze-ai-v2 (617 inputs) tensor specs, what v3 to v5 do differently, PyTorch export snippets, and a built-in demo .safetensors model you can load or download.',
+    body: 'Inspect the frozen mauze-ai-v1 (257 inputs) and mauze-ai-v2 (617 inputs) tensor specs, what v3 to v6 do differently, PyTorch export snippets, and a built-in demo .safetensors model you can load or download.',
   },
   {
     id: 'data-actions',

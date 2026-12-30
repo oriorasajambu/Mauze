@@ -2,15 +2,15 @@
 
 This folder trains the neural mice behind **Mauze AI** in the solver list. The app never runs anything here.
 
-Five models ship with the app, **Axion**, **Baryon**, **Cypher**, **Dexis** and **Echelon**. [RESULTS.md](RESULTS.md) has
-their scores, and there are separate tables for mazes with [2](RESULTS-2-ROUTES.md), [3](RESULTS-3-ROUTES.md),
-[4](RESULTS-4-ROUTES.md) and [5](RESULTS-5-ROUTES.md) routes to the exit.
+Six models ship with the app, **Axion**, **Baryon**, **Cypher**, **Dexis**, **Echelon** and **Fluxion**.
+[RESULTS.md](RESULTS.md) has their scores, and there are separate tables for mazes with [2](RESULTS-2-ROUTES.md),
+[3](RESULTS-3-ROUTES.md), [4](RESULTS-4-ROUTES.md) and [5](RESULTS-5-ROUTES.md) routes to the exit.
 
-| | Axion | Baryon | Cypher | Dexis | Echelon |
-| --- | --- | --- | --- | --- | --- |
-| Solver id | `mauze-ai` | `mauze-ai-baryon` | `mauze-ai-cypher` | `mauze-ai-dexis` | `mauze-ai-echelon` |
-| Contract | `mauze-ai-v1`, 7×7 | `mauze-ai-v2`, 11×11 | `mauze-ai-v3`, 11×11 and a map | `mauze-ai-v4`, its own cell and a map | `mauze-ai-v5`, up to 7 cells ahead and a map |
-| Training | Imitation | Imitation with a gradual start, then PPO | None: Baryon's network, unchanged | Trying out openings and counting the steps | Trying out weights on whole games and counting the seconds |
+| | Axion | Baryon | Cypher | Dexis | Echelon | Fluxion |
+| --- | --- | --- | --- | --- | --- | --- |
+| Solver id | `mauze-ai` | `mauze-ai-baryon` | `mauze-ai-cypher` | `mauze-ai-dexis` | `mauze-ai-echelon` | `mauze-ai-fluxion` |
+| Contract | `mauze-ai-v1`, 7×7 | `mauze-ai-v2`, 11×11 | `mauze-ai-v3`, 11×11 and a map | `mauze-ai-v4`, its own cell and a map | `mauze-ai-v5`, up to 7 cells ahead and a map | `mauze-ai-v6`, as Echelon, but it questions its route |
+| Training | Imitation | Imitation with a gradual start, then PPO | None: Baryon's network, unchanged | Trying out openings and counting the steps | Trying out weights on whole games and counting the seconds | None: Echelon's network, unchanged |
 
 On the 12,000 `compare-` mazes, Baryon's optimal ratio is 1.8 points higher on average. But it gets stuck more often
 on Massive (22 of 2,000 against 11) and takes about 1.5 times as long to solve one. That is below the bar set for it
@@ -26,13 +26,16 @@ A Massive maze takes about 1.2 seconds to solve on average, and about 1.9 with o
 
 Echelon goes by time, and its fast run is always the quickest one. On the 13,500 `compare-echelon-` mazes it searched 10.7%
 less time than Dexis on average: 16.8% with one route and 9 to 10% with 2 to 5. A Massive maze takes it about a second.
-[NOTES.md](NOTES.md) has the whole story of each.
+
+Fluxion makes the same quickest runs, and pays for its questions with a longer search. On the 13,500 `compare-fluxion-` mazes
+that took 9.4% more time than Echelon's on average with 2 to 5 routes: 4.1% on Small and up to 13.4% on Massive. With one route
+the two search alike. [NOTES.md](NOTES.md) has the whole story of each.
 
 ## Codenames
 
 Each model that ships takes the next name in this list. Test runs don't use one up.
 
-**Axion** (v3), **Baryon** (v4), **Cypher** (v5), **Dexis** (v6), **Echelon** (v7), Fluxion, Genos, Helion, Ionis, Jovian, Kinetix, Lumina,
+**Axion** (v3), **Baryon** (v4), **Cypher** (v5), **Dexis** (v6), **Echelon** (v7), **Fluxion** (v8), Genos, Helion, Ionis, Jovian, Kinetix, Lumina,
 Myriad, Nexis, Omnis, Praxis, Quanta, Radian, Syntra, Talos, Umbra, Vespera, Wyvern, Xylon, Yotta,
 Zephryn.
 
@@ -179,6 +182,12 @@ python training/trim.py training/runs/d.safetensors public/models/mauze-ai-baryo
 npx vite-node scripts/writeCypherModel.ts public/models/mauze-ai-cypher.safetensors
 ```
 
+**Fluxion is not trained either.** `scripts/writeFluxionModel.ts` writes it from Echelon's file and changes only the metadata:
+
+```bash
+npx vite-node scripts/writeFluxionModel.ts public/models/mauze-ai-fluxion.safetensors
+```
+
 **Echelon comes from** `python training/race.py --name echelon --codename Echelon`, with nothing changed afterwards.
 
 **Dexis is round 13 of a `hunt.py` run**, picked on mazes of its own (`validation-pick`). A new run won't give the same
@@ -243,4 +252,4 @@ come from mazes the model never saw.
 | `evolve.py` | The search for good weights by trying, for that training |
 | `scorer.py` | The network that `hunt.py` trains, its loss, and the files of both |
 | `test_*.py`, `fixtures/` | Proof that the Python copy matches the app |
-| `NOTES.md` | Settings, measurements and decisions on the way to Baryon, Cypher, Dexis and Echelon |
+| `NOTES.md` | Settings, measurements and decisions on the way to Baryon, Cypher, Dexis, Echelon and Fluxion |

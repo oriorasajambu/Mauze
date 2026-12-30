@@ -3,6 +3,64 @@
 Working notes, so that anyone can pick the work up where it stopped. The finished method belongs in
 [README.md](README.md). The newest model comes first.
 
+# Fluxion
+
+**Outcome: Fluxion passed its bar.** Every fast run was the quickest one, and with 2 to 5 routes it searched 4 to 13% longer
+than Echelon, by size. It ships with the pull request that holds these notes, and only the owner merges.
+
+**Fluxion questions its route.** It is Echelon with another order of looking, and it says what it thinks. Once it has found a
+first path to the exit, it goes back through the exit's other way in, compares the two, drives to the start and tries the first
+path again for shortcuts. The owner asked for a mouse that questions its route like that. It isn't there to save time.
+
+## Why this way
+
+- **It goes all the way back through the other way in**, also when that can't be shorter any more. So there are always two
+  numbers to compare. Turning round as soon as the other way can't win saved nothing. Over 1 to 5 routes it searched 3.0, 6.0 and
+  10.2% longer than Echelon on Small, Medium and Big, against 2.8, 4.9 and 8.5% for going all the way.
+- **The hopeful distances for the way back must not lead through the exit.** Otherwise the cells behind the other way
+  in count as close to the start by way of the exit itself, though no route leads through there.
+- **It drives to the start before it tries the first path again.** The side ways then come in the order in which it told of
+  them. Other orders changed the search by 1% or less.
+- **No training.** Weights evolved for this mouse, 18 generations from Echelon's, gained 0.1 to 2% on Small to Big and lost 1%
+  on Massive. The close-first rule was slower on the three sizes it was tried on. So the network is Echelon's, as Cypher's is Baryon's.
+- **With one route it searches like Echelon**, because the exit has a single way in. Then only the thoughts are new.
+
+## The final comparison for Fluxion
+
+Played once, on new `compare-fluxion-` mazes, against Echelon. The seconds are for exploring plus driving back, with a 95%
+interval for the change. Solve times are means over 30 mazes on a 4-core cloud machine.
+
+| | Routes | Search time: Echelon, Fluxion | Fluxion against Echelon | Solve time: Echelon, Fluxion |
+| --- | --- | --- | --- | --- |
+| Small, 1,000 | 1 | 54.9, 55.0 s | +0.09% (+0.06% to +0.12%) | 2.4, 2.6 ms |
+| | 2 | 39.5, 41.2 s | +4.22% (+2.87% to +5.62%) | 2.1, 3.0 ms |
+| | 3 | 39.2, 41.2 s | +4.92% (+3.54% to +6.34%) | 2.3, 2.9 ms |
+| | 4 | 40.0, 41.5 s | +3.78% (+2.47% to +5.11%) | 2.2, 2.9 ms |
+| | 5 | 40.2, 41.6 s | +3.32% (+2.05% to +4.65%) | 2.8, 3.5 ms |
+| Medium, 1,000 | 1 | 201.9, 202.0 s | +0.02% (+0.01% to +0.02%) | 13.1, 15.4 ms |
+| | 2 | 146.7, 158.7 s | +8.23% (+6.63% to +9.86%) | 8.0, 10.9 ms |
+| | 3 | 148.0, 160.2 s | +8.21% (+6.73% to +9.72%) | 10.7, 14.3 ms |
+| | 4 | 151.4, 162.7 s | +7.46% (+6.01% to +8.95%) | 9.5, 12.2 ms |
+| | 5 | 153.5, 163.9 s | +6.76% (+5.36% to +8.22%) | 9.3, 11.2 ms |
+| Big, 500 | 1 | 661.3, 661.3 s | 0.00% (0.00% to +0.01%) | 92.5, 111.5 ms |
+| | 2 | 475.3, 547.1 s | +15.10% (+12.14% to +18.23%) | 76.5, 101.1 ms |
+| | 3 | 487.0, 548.4 s | +12.61% (+9.83% to +15.54%) | 96.3, 128.5 ms |
+| | 4 | 498.6, 557.7 s | +11.85% (+9.28% to +14.56%) | 95.3, 116.6 ms |
+| | 5 | 505.1, 561.5 s | +11.17% (+8.69% to +13.82%) | 76.6, 101.2 ms |
+| Massive, 200 | 1 | 2,225.4, 2,225.4 s | 0.00% | 832.9, 981.5 ms |
+| | 2 | 1,607.4, 1,869.6 s | +16.31% (+11.61% to +21.37%) | 639.3, 838.8 ms |
+| | 3 | 1,664.9, 1,897.7 s | +13.98% (+9.31% to +19.03%) | 844.8, 1,128.8 ms |
+| | 4 | 1,721.7, 1,936.1 s | +12.45% (+8.13% to +17.12%) | 946.0, 1,141.5 ms |
+| | 5 | 1,754.4, 1,941.7 s | +10.67% (+6.33% to +15.23%) | 824.3, 1,027.3 ms |
+
+| The bar | Fluxion | |
+| --- | --- | --- |
+| Solves every maze, and every fast run is the quickest | all 13,500 | passes |
+| Searches at most 15% longer than Echelon at every size, averaged over the route counts | with 2 to 5 routes 4.1% on Small, 7.7% on Medium, 12.7% on Big and 13.4% on Massive; less with the single route counted in | passes |
+
+**With exactly 2 routes the large sizes are above 15%:** 15.1% on Big and 16.3% on Massive. The bar is about the average, but
+that is where the questions cost the most.
+
 # Echelon
 
 **Outcome: Echelon passed the bar on average over the five route counts, but not everywhere.** With 2 to 5 routes alone it is
