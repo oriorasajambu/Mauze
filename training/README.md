@@ -208,7 +208,8 @@ gave Baryon 0.8 of its 1.8 points over Axion. [NOTES.md](NOTES.md) has the numbe
 mouse hasn't seen. So `hunt.py` stops games at a choice, sends the mouse through up to six of the openings, lets it
 finish the maze each time and counts the steps. The network learns to score the cheaper ones lower, on top of flood
 fill's own score. Then the better mouse plays the next round. `race.py` does the same with lookouts and seconds, on top of
-the close-first rule.
+a rule of its own. That rule comes first: `evolve.py` tries small changes to the weights of a plain weighted sum, plays
+whole games with each and keeps what makes the searches shorter.
 
 **No favourite direction.** The weights are tied so that turning or mirroring a maze turns or mirrors
 the choice (`network.py`). The exported file is still a plain MLP.
@@ -231,6 +232,7 @@ come from mazes the model never saw.
 | `hunt.py` | The training loop for that mouse |
 | `race_env.py` | Python copy of the mouse that races the clock, of its clock, and of what its model sees |
 | `race.py` | The training loop for that mouse |
+| `evolve.py` | The search for the weights of that mouse's rule |
 | `scorer.py` | The network that both of them train, and its loss |
 | `test_*.py`, `fixtures/` | Proof that the Python copy matches the app |
 | `NOTES.md` | Settings, measurements and decisions on the way to Baryon, Cypher and Dexis |

@@ -50,13 +50,14 @@ def test_same_features_and_choices(recorded):
     assert env.play(maze, recorded["width"], recorded["start"], recorded["exit"], *chosen) == legs
 
 
-def test_merged_network_scores_like_flood_fill_plus_the_network():
+@pytest.mark.parametrize(("base", "lift"), [(FLOOD_FILL_BASE, 0), (np.linspace(-1, 1, env.FEATURES, dtype=np.float32), 20)])
+def test_merged_network_scores_like_its_base_plus_the_network(base, lift):
     torch.manual_seed(0)
     network = scorer.new_network(env.FEATURES, (16, 8))
     torch.nn.init.normal_(network[-1].weight)
     features = torch.rand(50, env.FEATURES)
-    expected = features @ torch.from_numpy(FLOOD_FILL_BASE) + network(features).squeeze(-1)
-    weights, sizes = scorer.to_policy(scorer.merge(network, FLOOD_FILL_BASE))
+    expected = features @ torch.from_numpy(base) + network(features).squeeze(-1)
+    weights, sizes = scorer.to_policy(scorer.merge(network, base, lift))
     layers = np.empty((3, 17), dtype=np.float32)
     scores = [env.score(row, weights, sizes, layers) for row in features.numpy()]
     np.testing.assert_allclose(scores, expected.detach().numpy(), rtol=1e-5, atol=1e-5)
