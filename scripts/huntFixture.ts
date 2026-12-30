@@ -3,7 +3,7 @@
  * the Python copy used for training knows the same, sees the same and makes the same choices. `npm run fixtures` writes
  * them, and `tests/parity.test.ts` fails if they fall behind the engine.
  */
-import { MAUZE_AI_V4, OPENING_DIM } from '../src/core/ai/contract';
+import { MAUZE_AI_V4, type ModelContract, OPENING_DIM } from '../src/core/ai/contract';
 import { compileMauzeAiModel } from '../src/core/ai/inference';
 import { type OpeningChooser, chooseByFloodFill, createModelChooser } from '../src/core/ai/openingChoice';
 import { describeOpenings } from '../src/core/ai/openingFeatures';
@@ -21,26 +21,30 @@ const HIDDEN = 8;
 const CHOICES_DESCRIBED = 4;
 
 /** A network nobody trained. Its choices are as good as random, but they hang on every one of its inputs. */
-function buildUntrainedNetwork() {
+export function buildUntrainedNetwork(inputs: number) {
   const rng = createRng('untrained');
   const values = (count: number) => Array.from({ length: count }, () => rng.nextInt(2001) / 1000 - 1);
   return [
-    { name: 'net.0.weight', shape: [HIDDEN, OPENING_DIM], values: values(HIDDEN * OPENING_DIM) },
+    { name: 'net.0.weight', shape: [HIDDEN, inputs], values: values(HIDDEN * inputs) },
     { name: 'net.0.bias', shape: [HIDDEN], values: values(HIDDEN) },
     { name: 'net.2.weight', shape: [1, HIDDEN], values: values(HIDDEN) },
     { name: 'net.2.bias', shape: [1], values: values(1) },
   ];
 }
 
-export function buildHuntFixture() {
-  const network = buildUntrainedNetwork();
+export function compileNetwork(network: ReturnType<typeof buildUntrainedNetwork>, { version }: ModelContract) {
   const file = serializeSafetensors(
     network.map(({ name, shape, values }) => ({ name, shape, data: Float32Array.from(values) })),
-    { contract: MAUZE_AI_V4.version, activation: 'relu' },
+    { contract: version, activation: 'relu' },
   );
+  return compileMauzeAiModel(parseSafetensors(file));
+}
+
+export function buildHuntFixture() {
+  const network = buildUntrainedNetwork(OPENING_DIM);
   const choosers: Array<[string, OpeningChooser]> = [
     ['flood fill', chooseByFloodFill],
-    ['network', createModelChooser(compileMauzeAiModel(parseSafetensors(file)))],
+    ['network', createModelChooser(compileNetwork(network, MAUZE_AI_V4))],
   ];
 
   const { small, medium, big } = MAZE_SIZE_PRESETS;

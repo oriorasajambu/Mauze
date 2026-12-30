@@ -1,4 +1,4 @@
-import { MODEL_CONTRACTS } from './ai/contract';
+import { contractOf } from './ai/contract';
 import type { MazeGrid } from './maze';
 import type { SolverRunOutput } from './solvers/registry';
 
@@ -6,8 +6,8 @@ import type { SolverRunOutput } from './solvers/registry';
  * How many cells across is the square that the mouse of a recorded run sees around itself. A model sees the window of
  * its contract, through walls. Every other solver reads only the walls of the cell it is in, so its view is 1.
  */
-export function viewSizeOf({ modelMeta }: Pick<SolverRunOutput, 'modelMeta'>): number {
-  return MODEL_CONTRACTS.find(({ version }) => version === modelMeta?.contractVersion)?.windowSize ?? 1;
+export function viewSizeOf(run: Pick<SolverRunOutput, 'modelMeta'>): number {
+  return contractOf(run)?.windowSize ?? 1;
 }
 
 /** Set `seen` to 1 for every cell a mouse sees from `cell`. */

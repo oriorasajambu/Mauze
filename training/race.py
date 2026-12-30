@@ -1,0 +1,223 @@
+"""Train the network that picks where a `mauze-ai-v5` mouse looks next.
+
+    npm run mazes -- --prefix train-race --size small --count 4000 --routes 5      # and medium 2400, big 400
+    npm run mazes -- --prefix validation-race --size small --count 400 --routes 5  # and medium 160, big 40, massive 8
+    python training/race.py --name trial
+
+It learns as in `hunt.py`, by trying: it stops a game at some of its choices, sends the mouse to several of the lookouts,
+lets the current network finish the maze each time, and takes the seconds until the mouse is back at the start. The score
+starts as the close-first rule's own.
+"""
+
+from __future__ import annotations
+
+import argparse
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+from numba import njit, prange, set_num_threads
+
+import race_env as env
+from hunt_env import read_mazes
+from scorer import fit, merge, new_network, save_layers, to_policy
+
+CONTRACT = "mauze-ai-v5"
+# The drive there plus a tenth of the hopeful steps on to the exit, as in `chooseCloseFirst`
+CLOSE_FIRST_BASE = np.array([1, 0.1, *[0] * (env.FEATURES - 2)], dtype=np.float32)
+MAZES = Path(__file__).parent / "mazes"
+RUNS = Path(__file__).parent / "runs"
+TRAIN_MAZES = {"small": 8000, "medium": 4000, "big": 200}  # per round
+CHOICES_PER_MAZE = {"small": 6, "medium": 8, "big": 8}
+VALIDATION_SIZES = ("small", "medium", "big", "massive")
+LOOKOUTS_TRIED = 6
+ROUNDS_KEPT = 8  # Older choices were finished by a worse mouse, but more of them settle the noise.
+
+
+# --- Trying lookouts --------------------------------------------------------------------------
+
+
+@njit(cache=True)
+def _lookouts_to_try(table, s, places, count, chosen, tried):
+    """The network's choice, the close-first rule's, the one it can be at soonest, and random ones after that"""
+    used = 0
+    for candidate in (chosen, env.choose_close_first(table, s, places, count), 0):
+        if not (tried[:used] == candidate).any():
+            tried[used] = candidate
+            used += 1
+    while used < min(count, tried.shape[0]):
+        candidate = np.random.randint(count)
+        if not (tried[:used] == candidate).any():
+            tried[used] = candidate
+            used += 1
+    return used
+
+
+@njit(cache=True)
+def _try_choices(maze, width, start, exit_, weights, sizes, seed, features_out, costs_out):
+    """Fill one row per sampled choice. Returns how many choices were sampled."""
+    np.random.seed(seed)
+    total = maze.shape[0]
+    s, tried_s = env.new_scratch(total, width), env.new_scratch(total, width)
+    places, tried_places = np.empty(env.MOST_LOOKOUTS, dtype=np.int64), np.empty(env.MOST_LOOKOUTS, dtype=np.int64)
+    features = np.empty((env.MOST_LOOKOUTS, env.FEATURES), dtype=np.float32)
+    tried_features = np.empty_like(features)
+    tried = np.empty(costs_out.shape[1], dtype=np.int64)
+    is_picked = np.zeros(0, dtype=np.bool_)
+    choices = sampled = 0
+    for is_sampling in (False, True):  # The first game only counts the choices.
+        if is_sampling:
+            is_picked = np.zeros(choices, dtype=np.bool_)
+            is_picked[np.random.permutation(choices)[: costs_out.shape[0]]] = True
+        choices = 0
+        table, game, clock = env.new_game(maze, width, start, exit_, s)
+        while True:
+            count = env.lookouts_worth_trying(table, game, s, places)
+            if count == 0:
+                break
+            choice = env.choose(table, game, s, places, count, weights, sizes, features)
+            if count > 1:
+                if is_sampling and is_picked[choices]:
+                    env.describe(table, game, s, places, count, features)
+                    used = _lookouts_to_try(table, s, places, count, choice, tried)
+                    for i in range(used):
+                        tried_table, tried_game, tried_clock = table.copy(), game.copy(), clock.copy()
+                        tried_s.came_from[:] = s.came_from
+                        tried_s.crossed[:] = s.crossed
+                        if game[env.KNOWS_LEAST]:
+                            tried_s.least[:] = s.least
+                        env.explore(maze, tried_table, tried_game, tried_clock, tried_s, places[tried[i]])
+                        features_out[sampled, i] = features[tried[i]]
+                        costs_out[sampled, i] = env.finish(
+                            maze,
+                            tried_table,
+                            tried_game,
+                            tried_clock,
+                            tried_s,
+                            weights,
+                            sizes,
+                            tried_places,
+                            tried_features,
+                        )
+                    sampled += 1
+                choices += 1
+            env.explore(maze, table, game, clock, s, places[choice])
+    return sampled
+
+
+@njit(parallel=True, cache=True)
+def _try_mazes(walls, width, starts, exits, weights, sizes, seeds, features_out, costs_out, sampled):
+    for m in prange(walls.shape[0]):
+        sampled[m] = _try_choices(
+            walls[m], width, starts[m], exits[m], weights, sizes, seeds[m], features_out[m], costs_out[m]
+        )
+
+
+@njit(parallel=True, cache=True)
+def _play_mazes(walls, width, starts, exits, weights, sizes, seconds):
+    for m in prange(walls.shape[0]):
+        seconds[m], _ = env.play(walls[m], width, starts[m], exits[m], weights, sizes)
+
+
+class Mazes:
+    """All mazes of one file, as arrays"""
+
+    def __init__(self, name: str):
+        mazes = read_mazes(MAZES / f"{name}.bin")
+        self.width = mazes[0].width
+        self.walls = np.stack([maze.walls for maze in mazes])
+        self.starts = np.array([maze.start for maze in mazes])
+        self.exits = np.array([maze.exit for maze in mazes])
+        self.routes = np.array([maze.routes for maze in mazes])
+
+    def search_seconds(self, policy) -> np.ndarray:
+        seconds = np.zeros(len(self.walls))
+        _play_mazes(self.walls, self.width, self.starts, self.exits, *policy, seconds)
+        return seconds
+
+    def try_lookouts(self, policy, count: int, choices_per_maze: int, rng: np.random.Generator):
+        """Features and costs of sampled choices. A cost is NaN where there were fewer lookouts."""
+        picked = rng.permutation(len(self.walls))[:count]
+        shape = (len(picked), choices_per_maze, LOOKOUTS_TRIED)
+        features = np.zeros((*shape, env.FEATURES), dtype=np.float32)
+        costs = np.full(shape, np.nan)
+        sampled = np.zeros(len(picked), dtype=np.int64)
+        seeds = rng.integers(1 << 31, size=len(picked))
+        _try_mazes(
+            self.walls[picked], self.width, self.starts[picked], self.exits[picked], *policy, seeds, features, costs, sampled
+        )
+        is_sampled = np.arange(choices_per_maze) < sampled[:, None]
+        features, costs = features[is_sampled], costs[is_sampled]
+        # In the unit of the score. The seconds up to the choice are in all of them, and take digits a float32 needs.
+        costs = (costs - np.nanmin(costs, axis=1, keepdims=True)) / (env.STEP_SECONDS * 2 * self.width)
+        return features, costs.astype(np.float32)
+
+
+# --- The rounds -------------------------------------------------------------------------------
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--name", default="trial")
+    parser.add_argument("--rounds", type=int, default=12)
+    parser.add_argument("--codename", default="trial", help="for a model that ships, see training/README.md")
+    parser.add_argument("--hidden", type=int, nargs="+", default=[64, 64])
+    parser.add_argument("--temperature", type=float, default=0.03)
+    parser.add_argument("--rate", type=float, default=1e-3)
+    parser.add_argument("--epochs", type=int, default=10)
+    parser.add_argument("--scale", type=float, default=1.0, help="play this share of the mazes, for a quick try")
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--threads", type=int, default=torch.get_num_threads())
+    args = parser.parse_args()
+    set_num_threads(args.threads)
+    torch.set_num_threads(args.threads)
+    RUNS.mkdir(exist_ok=True)
+
+    train = {size: Mazes(f"train-race-{size}") for size in TRAIN_MAZES}
+    validation = {size: Mazes(f"validation-race-{size}") for size in VALIDATION_SIZES}
+    rule = {size: mazes.search_seconds(env.CLOSE_FIRST) for size, mazes in validation.items()}
+    policy, rounds, best = env.CLOSE_FIRST, [], 0.0
+
+    checkpoint = RUNS / f"{args.name}.checkpoint.pt"
+    first = 0
+    if checkpoint.exists():
+        saved = torch.load(checkpoint, weights_only=False)
+        first, rounds, best = saved["round"] + 1, saved["rounds"], saved["best"]
+        policy = to_policy(saved["layers"])
+
+    for number in range(first, args.rounds):
+        rng = np.random.default_rng((args.seed, number))
+        torch.manual_seed(args.seed * 1000 + number)
+        started = time.time()
+        gathered = [
+            mazes.try_lookouts(policy, max(4, round(TRAIN_MAZES[size] * args.scale)), CHOICES_PER_MAZE[size], rng)
+            for size, mazes in train.items()
+        ]
+        rounds = [*rounds, tuple(np.concatenate(parts) for parts in zip(*gathered))][-ROUNDS_KEPT:]
+        gathering = time.time() - started
+
+        data = tuple(np.concatenate(parts) for parts in zip(*rounds))
+        network = new_network(env.FEATURES, tuple(args.hidden))
+        report = fit(network, CLOSE_FIRST_BASE, *data, args.epochs, args.temperature, args.rate)
+        layers = merge(network, CLOSE_FIRST_BASE)
+        policy = to_policy(layers)
+        fitting = time.time() - started - gathering
+        change = {size: mazes.search_seconds(policy).mean() / rule[size].mean() - 1 for size, mazes in validation.items()}
+        average = float(np.mean(list(change.values())))
+        save_layers(layers, RUNS / f"{args.name}-{number}.safetensors", CONTRACT, args.codename)
+        if average < best:
+            best = average
+            save_layers(layers, RUNS / f"{args.name}.safetensors", CONTRACT, args.codename)
+        torch.save({"layers": layers, "round": number, "rounds": rounds, "best": best}, checkpoint)
+        described = "  ".join(f"{size} {100 * value:+.2f}%" for size, value in change.items())
+        print(
+            f"round {number}: {len(data[0])} choices, regret {report['before']:.4f} to {report['after']:.4f}  |  "
+            f"{described}  |  average {100 * average:+.2f}% (best {100 * best:+.2f}%)  |  "
+            f"{gathering:.0f}s + {fitting:.0f}s + {time.time() - started - gathering - fitting:.0f}s",
+            flush=True,
+        )
+
+
+if __name__ == "__main__":
+    main()

@@ -10,7 +10,7 @@ to the walk back. The network then learns to give the cheaper openings the lower
 round.
 
 The score starts as flood fill's own, and the network only adds to it. Without that base, a trial learned to run back and
-forth between far openings. The saved file holds one plain network: `merge` builds the base into it.
+forth between far openings.
 
 Every round is saved to `training/runs/<name>-<round>.safetensors`. `<name>.safetensors` is the best one so far on the
 validation mazes. A run that was stopped goes on where it left off.
@@ -26,12 +26,13 @@ from pathlib import Path
 import numpy as np
 import torch
 from numba import njit, prange, set_num_threads
-from safetensors.numpy import load_file, save_file
-from torch import nn
 
 import hunt_env as env
+from scorer import fit, merge, new_network, save_layers, to_policy
 
 CONTRACT = "mauze-ai-v4"
+# Steps to the opening plus hopeful steps on to the exit. The first count for a touch more, to settle ties.
+FLOOD_FILL_BASE = np.array([1.001, 1, *[0] * (env.FEATURES - 2)], dtype=np.float32)
 MAZES = Path(__file__).parent / "mazes"
 RUNS = Path(__file__).parent / "runs"
 TRAIN_MAZES = {"small": 6000, "medium": 4000, "big": 200}  # per round
@@ -169,105 +170,6 @@ class Mazes:
         return features[is_sampled], costs[is_sampled]
 
 
-# --- The network ------------------------------------------------------------------------------
-
-
-def flood_fill_base(features: torch.Tensor) -> torch.Tensor:
-    """Steps to the opening plus hopeful steps on to the exit. The first count for a touch more, to settle ties."""
-    return 1.001 * features[..., 0] + features[..., 1]
-
-
-def new_network(hidden: tuple[int, ...]) -> nn.Sequential:
-    layers: list[nn.Module] = []
-    for inputs, outputs in zip((env.FEATURES, *hidden), (*hidden, 1)):
-        layers += [nn.Linear(inputs, outputs), nn.ReLU()]
-    network = nn.Sequential(*layers[:-1])
-    nn.init.zeros_(network[-1].weight)
-    nn.init.zeros_(network[-1].bias)
-    return network
-
-
-def merge(network: nn.Sequential) -> list[tuple[np.ndarray, np.ndarray]]:
-    """The layers of one network whose score is the base plus `network`'s.
-
-    The base is never negative, so one extra unit per hidden layer carries it through the ReLUs unchanged.
-    """
-    merged = []
-    linear = [layer for layer in network if isinstance(layer, nn.Linear)]
-    for i, layer in enumerate(linear):
-        weight, bias = (tensor.detach().numpy().astype(np.float32) for tensor in (layer.weight, layer.bias))
-        is_first, is_last = i == 0, i == len(linear) - 1
-        rows, columns = weight.shape
-        wider = np.zeros((rows + (not is_last), columns + (not is_first)), dtype=np.float32)
-        wider[:rows, :columns] = weight
-        carry = 0 if is_last else rows
-        if is_first:
-            wider[carry, :2] = (1.001, 1)
-        else:
-            wider[carry, columns] = 1
-        merged.append((wider, bias if is_last else np.append(bias, np.float32(0))))
-    return merged
-
-
-def to_policy(layers) -> tuple[np.ndarray, np.ndarray]:
-    """The layers as the two arrays that `hunt_env.score` reads"""
-    sizes = [layers[0][0].shape[1], *(len(bias) for _, bias in layers)]
-    flat = [part for weight, bias in layers for part in (weight.T.ravel(), bias)]
-    return np.concatenate(flat).astype(np.float32), np.array(sizes)
-
-
-def save_layers(layers, path: Path, codename: str = "trial") -> None:
-    tensors = {}
-    for i, (weight, bias) in enumerate(layers):
-        tensors[f"net.{i * 2}.weight"], tensors[f"net.{i * 2}.bias"] = weight, bias
-    save_file(tensors, path, metadata={"contract": CONTRACT, "activation": "relu", "codename": codename})
-
-
-def load_layers(path: Path):
-    tensors = load_file(path)
-    names = sorted((name for name in tensors if name.endswith(".weight")), key=lambda name: int(name.split(".")[1]))
-    return [(tensors[name], tensors[name.replace("weight", "bias")]) for name in names]
-
-
-def fit(network: nn.Sequential, features, costs, epochs: int, temperature: float, rate: float) -> dict:
-    """Lower the expected extra steps of a mouse that follows the scores only loosely.
-
-    What a choice cost says little by itself, because it hangs on walls the mouse could not know. At a low `temperature`
-    or with more `epochs` the network learns those accidents by heart and plays worse.
-    """
-    features, costs = torch.from_numpy(features), torch.from_numpy(costs)
-    is_tried = ~torch.isnan(costs)
-    cheapest = torch.where(is_tried, costs, torch.inf).min(dim=1, keepdim=True).values
-    extra = torch.where(is_tried, costs - cheapest, 0.0)
-    held_out = len(features) // 20
-    order = torch.randperm(len(features))
-    validation, train = order[:held_out], order[held_out:]
-
-    def scores(rows):
-        batch = features[rows]
-        return torch.where(is_tried[rows], flood_fill_base(batch) + network(batch).squeeze(-1), torch.inf)
-
-    batch_size = 1024
-    steps = epochs * (len(train) // batch_size)
-    optimizer = torch.optim.AdamW(network.parameters(), rate, weight_decay=1e-4)
-    schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, rate, total_steps=steps)
-    for _ in range(epochs):
-        shuffled = train[torch.randperm(len(train))]
-        for i in range(len(train) // batch_size):
-            rows = shuffled[i * batch_size : (i + 1) * batch_size]
-            chance = torch.softmax(-scores(rows) / temperature, dim=1)
-            loss = (chance * extra[rows]).sum(dim=1).mean()
-            optimizer.zero_grad()
-            loss.backward()
-            nn.utils.clip_grad_norm_(network.parameters(), 1.0)
-            optimizer.step()
-            schedule.step()
-    with torch.no_grad():
-        rows = validation
-        taken = extra[rows].gather(1, scores(rows).argmin(dim=1, keepdim=True)).mean()
-        return {"before": extra[rows, 0].mean().item(), "after": taken.item()}
-
-
 # --- The rounds -------------------------------------------------------------------------------
 
 
@@ -312,17 +214,17 @@ def main() -> None:
         gathering = time.time() - started
 
         data = tuple(np.concatenate(parts) for parts in zip(*rounds))
-        network = new_network(tuple(args.hidden))  # Starting over beats going on: an old network clings to old noise.
-        report = fit(network, *data, epochs=10, temperature=args.temperature, rate=args.rate)
-        layers = merge(network)
+        network = new_network(env.FEATURES, tuple(args.hidden))  # Starting over beats going on: an old network clings to old noise.
+        report = fit(network, FLOOD_FILL_BASE, *data, epochs=10, temperature=args.temperature, rate=args.rate)
+        layers = merge(network, FLOOD_FILL_BASE)
         policy = to_policy(layers)
         fitting = time.time() - started - gathering
         change = {size: mazes.search_steps(policy).mean() / flood[size].mean() - 1 for size, mazes in validation.items()}
         average = float(np.mean(list(change.values())))
-        save_layers(layers, RUNS / f"{args.name}-{number}.safetensors", args.codename)
+        save_layers(layers, RUNS / f"{args.name}-{number}.safetensors", CONTRACT, args.codename)
         if average < best:
             best = average
-            save_layers(layers, RUNS / f"{args.name}.safetensors", args.codename)
+            save_layers(layers, RUNS / f"{args.name}.safetensors", CONTRACT, args.codename)
         torch.save({"layers": layers, "round": number, "rounds": rounds, "best": best}, checkpoint)
         described = "  ".join(f"{size} {100 * value:+.2f}%" for size, value in change.items())
         print(

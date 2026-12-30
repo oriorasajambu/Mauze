@@ -7,10 +7,12 @@ import {
 import type { AiModelMetadata, CompiledMauzeModel } from '../ai/inference';
 import { MazeMap } from '../ai/mazeMap';
 import { createModelChooser } from '../ai/openingChoice';
+import { createLookoutModelChooser } from '../ai/lookoutChoice';
 import type { SolveEvent } from '../events';
 import { ALL_WALLS, type DirectionBit, neighborIndex } from '../maze';
 import type { MazeSolverPlugin, SolverRunInput, SolverRunOutput } from './astar';
 import { createHuntSolverPlugin } from './huntSolver';
+import { createRaceSolverPlugin } from './raceSolver';
 
 export type AiTerminationReason = 'solved' | 'loop-detected' | 'step-limit' | 'trapped';
 
@@ -33,7 +35,8 @@ function recordedMetadata({ ignoredAuxiliaryTensors: _, ...metadata }: AiModelMe
  * Create a pluggable `MazeSolverPlugin` backed by a compiled `.safetensors` neural policy.
  * Enforces invalid-wall logit masking, a step-limit cap, and directed-edge stagnation loop detection.
  * If the model's contract asks for a map, it also keeps the mouse out of the ways the map rules out.
- * A model whose contract searches first plays the mouse of `huntSolver.ts`, which needs none of these guards.
+ * A model that scores openings plays the mouse of `huntSolver.ts`, and one that scores lookouts that of `raceSolver.ts`.
+ * Those need none of these guards.
  */
 export function createSafetensorsSolverPlugin(
   model: CompiledMauzeModel,
@@ -53,13 +56,12 @@ export function createSafetensorsSolverPlugin(
   } as const;
   const config = { contract: metadata.contractVersion, activation: metadata.activation };
 
-  if (contract.searchesFirst) {
-    return createHuntSolverPlugin({
-      ...details,
-      config,
-      chooseOpening: createModelChooser(model),
-      modelMeta: recordedMetadata(metadata),
-    });
+  const modelMeta = recordedMetadata(metadata);
+  if (contract.scores === 'opening') {
+    return createHuntSolverPlugin({ ...details, config, chooseOpening: createModelChooser(model), modelMeta });
+  }
+  if (contract.scores === 'lookout') {
+    return createRaceSolverPlugin({ ...details, config, chooseLookout: createLookoutModelChooser(model), modelMeta });
   }
 
   return {

@@ -63,7 +63,7 @@ export function createRaceSolverPlugin({ chooseLookout, modelMeta, ...details }:
         lookouts = map.lookoutsWorthTrying(mouse)
       ) {
         const { lookout, score }: LookoutChoice =
-          lookouts.length === 1 ? { lookout: lookouts[0] } : chooseLookout(lookouts, mouse, map);
+          lookouts.length === 1 ? { lookout: lookouts[0] } : chooseLookout(lookouts, map);
         explore(map.cellsTo(lookout), {
           openings: lookouts.length,
           ...(score === undefined ? {} : { score: Number(score.toFixed(4)) }),

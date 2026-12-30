@@ -199,7 +199,6 @@ describe('A mouse that races the clock', () => {
 });
 
 describe('Close first', () => {
-  const mouse: MousePlace = { cell: 0, side: null };
   const map = new RaceMap(createMazeGrid(4, 4), 0, 15);
   const lookout = (secondsFromMouse: number, hopefulStepsToExit: number): Lookout => ({
     cell: 0,
@@ -207,7 +206,7 @@ describe('Close first', () => {
     secondsFromMouse,
     hopefulStepsToExit,
   });
-  const pick = (...lookouts: Lookout[]) => chooseCloseFirst(lookouts, mouse, map).lookout;
+  const pick = (...lookouts: Lookout[]) => chooseCloseFirst(lookouts, map).lookout;
 
   it('takes the lookout it is at soonest, unless another is much nearer to the exit', () => {
     const near = lookout(0.2, 20);
@@ -274,7 +273,7 @@ describe('The map of a racing mouse', () => {
         expect(lookouts.map(({ secondsFromMouse }) => secondsFromMouse)).toEqual(expected.map(([, at]) => at));
         for (const { cell, hopefulStepsToExit } of lookouts) expect(hopefulStepsToExit).toBe(toExit[cell]);
 
-        const { lookout } = choose(lookouts, mouse, map);
+        const { lookout } = choose(lookouts, map);
         for (const next of map.cellsTo(lookout)) {
           mouse.side = DIRECTIONS.findIndex((dir) => neighborIndex(maze, mouse.cell, dir) === next);
           mouse.cell = next;
