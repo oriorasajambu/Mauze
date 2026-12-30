@@ -1,15 +1,5 @@
-import {
-  DIRECTIONS,
-  type DirectionBit,
-  E,
-  type MazeGrid,
-  N,
-  S,
-  W,
-  hasWallByIndex,
-  neighborIndex,
-  oppositeDir,
-} from '../maze';
+import { DIRECTIONS, type DirectionBit, type MazeGrid, hasWallByIndex, neighborIndex, oppositeDir } from '../maze';
+import { ExitArea } from './exitArea';
 import { HopefulDistances } from './hopefulDistances';
 
 /** A way out of the cells the mouse has been in, to a cell it has not */
@@ -59,9 +49,8 @@ export class ExploreMap {
   /** Only needed to tell whether a shorter route is possible, so it is made when the mouse has found one. */
   private hopefulFromStart: HopefulDistances | null = null;
 
-  /** 1 for every unvisited cell that the exit could be reached through without crossing a visited one */
-  private readonly inExitArea: Uint8Array;
-  private exitAreaCells: number;
+  /** The unvisited cells that the exit could be reached through without crossing a visited one */
+  private readonly exitArea: ExitArea;
 
   private openings: Opening[] = [];
   private readonly openingsAt: Uint8Array;
@@ -95,8 +84,7 @@ export class ExploreMap {
     this.knownFromStart = new Int32Array(totalCells).fill(NO_KNOWN_WAY);
     this.knownFromStart[start] = 0;
     this.hopefulToExit = new HopefulDistances(this.knownWalls, maze.width, exit);
-    this.inExitArea = new Uint8Array(totalCells).fill(1);
-    this.exitAreaCells = totalCells;
+    this.exitArea = new ExitArea(maze, this.knownWalls, exit);
     this.openingsAt = new Uint8Array(totalCells);
     this.isUsedUp = new Uint8Array(totalCells);
     this.wayBack = new Int32Array(totalCells).fill(-1);
@@ -118,7 +106,7 @@ export class ExploreMap {
 
   /** The share of the maze that the exit could still be reached through, or 0 once it is found */
   get exitAreaShare(): number {
-    return this.exitAreaCells / this.visited.length;
+    return this.exitFound ? 0 : this.exitArea.size / this.visited.length;
   }
 
   /** The step on which the mouse first stood in a cell it has been in */
@@ -152,9 +140,8 @@ export class ExploreMap {
     this.shortenKnownWays(cell);
     if (this.exitFound) {
       this.hopefulFromStart ??= new HopefulDistances(this.knownWalls, this.maze.width, this.start);
-      this.exitAreaCells = 0;
     } else {
-      this.updateExitArea(cell);
+      this.exitArea.remove(cell);
     }
 
     for (const dir of DIRECTIONS) {
@@ -192,7 +179,7 @@ export class ExploreMap {
       // The shortest hopeful route leaves the visited cells through one of these, and never turns back in it.
       worthTrying = this.openings.filter(({ cell: from, beyond }) => toExit[beyond] < toExit[from]);
     } else {
-      worthTrying = this.openings.filter(({ beyond }) => this.inExitArea[beyond] === 1);
+      worthTrying = this.openings.filter(({ beyond }) => this.exitArea.has(beyond));
     }
 
     this.searchFromMouse(cell);
@@ -273,50 +260,6 @@ export class ExploreMap {
         queue[tail++] = next;
       }
     }
-  }
-
-  /**
-   * Take a newly visited cell out of the area around the exit. The mouse knows no wall between two unvisited cells, so
-   * this area is one solid patch of the grid, and it needs a new search only if this cell may have cut it in two.
-   */
-  private updateExitArea(cell: number): void {
-    const { inExitArea, knownWalls, visited, queue, offsets, exit } = this;
-    if (!inExitArea[cell]) return;
-    inExitArea[cell] = 0;
-    this.exitAreaCells--;
-    if (!this.mayCutExitArea(cell)) return;
-
-    inExitArea.fill(0);
-    inExitArea[exit] = 1;
-    queue[0] = exit;
-    let tail = 1;
-    for (let head = 0; head < tail; head++) {
-      const from = queue[head];
-      for (let d = 0; d < 4; d++) {
-        if ((knownWalls[from] & (1 << d)) !== 0) continue;
-        const next = from + offsets[d];
-        if (visited[next] || inExitArea[next]) continue;
-        inExitArea[next] = 1;
-        queue[tail++] = next;
-      }
-    }
-    this.exitAreaCells = tail;
-  }
-
-  /** Whether the neighbours of `cell` in the area around the exit are not all joined by way of its corners. */
-  private mayCutExitArea(cell: number): boolean {
-    const isInArea = (other: number) => other !== -1 && this.inExitArea[other] === 1;
-    const clockwise = [[N, E], [E, S], [S, W], [W, N]] as const;
-    let sides = 0;
-    let joinedPairs = 0;
-    for (const [dir, nextDir] of clockwise) {
-      const side = neighborIndex(this.maze, cell, dir);
-      if (!isInArea(side)) continue;
-      sides++;
-      const corner = neighborIndex(this.maze, side, nextDir);
-      if (isInArea(corner) && isInArea(neighborIndex(this.maze, cell, nextDir))) joinedPairs++;
-    }
-    return sides - joinedPairs > 1;
   }
 
   private keepOpenings(isKept: (opening: Opening) => boolean): void {
