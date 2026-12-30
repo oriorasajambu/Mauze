@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildFluxionModel } from '../scripts/fluxionModel';
 import { buildSeededMaze, buildSeededRoutes } from '../scripts/seededMaze';
 import { E, MAZE_SIZE_PRESETS, carveWall, createMazeGrid } from '../src/core/maze';
 import { createRng } from '../src/core/rng';
@@ -192,6 +193,20 @@ describe('Picking Mauze AI in the app', () => {
     await vi.waitFor(() => expect($('#mz-col-a').textContent).toBe('AI · mine'));
     $('#mz-skip-end').click();
     expect(statusA()).toBe('Solved');
+  });
+
+  it('shows what an uploaded mauze-ai-v6 model thinks, and forgets it with a new maze', async () => {
+    await openApp('#seed=labflux-small-427&size=small&routes=3&solverA=astar&solverB=none');
+    chooseFile('#mz-safetensors-input', new File([Uint8Array.from(buildFluxionModel())], 'mine.safetensors'));
+    await vi.waitFor(() => expect($('#mz-col-a').textContent).toBe('AI · mine'));
+    expect($('#mz-thought-a').classList.contains('hidden')).toBe(true);
+    await skipToEnd();
+    expect($('#mz-thought-a').textContent).toBe('40 steps. Here I go!');
+    expect(document.querySelectorAll('#mz-thoughts-a li')).toHaveLength(6);
+
+    $('#mz-new-maze').click();
+    expect($('#mz-thought-a').classList.contains('hidden')).toBe(true);
+    expect($('#mz-thoughts-a').classList.contains('hidden')).toBe(true);
   });
 
   it("says so in the logits panel when Cypher's map left a single way", async () => {

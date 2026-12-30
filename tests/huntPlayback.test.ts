@@ -239,7 +239,7 @@ describe('An exported run of a mouse that explores first and then runs', () => {
   });
 
   it('comes back the same, legs included', () => {
-    expect(exported.schemaVersion).toBe(5);
+    expect(exported.schemaVersion).toBe(6);
     const { solverA, solverB } = parseDebugRunJson(serializeDebugRun(exported));
     expect(solverA).toEqual(modelHunt);
     expect(solverB).toEqual(astar);

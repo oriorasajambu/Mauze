@@ -16,6 +16,7 @@ import { ROUTE_COUNTS, ROUTE_LOOKS, type RouteCount, routeTaken } from '../core/
 import { NONE_SOLVER_ID, type MazeSolverPlugin, type SolverMetrics } from '../core/solvers/registry';
 import { SPEED_OPTIONS, type MouseTrackState, type RunnerSnapshot } from '../engine/runner';
 import { createAiInfoDialog } from './aiInfo';
+import { ThoughtsView, thoughtListHtml, thoughtStripHtml } from './thoughtsView';
 
 export interface ControlsInitConfig {
   container: HTMLElement;
@@ -59,6 +60,10 @@ export interface ControlsCallbacks {
   onModalOpen?: () => void;
   onFileDragStart?: () => void;
 }
+
+const TOAST_CLASS = 'transition-opacity duration-200 px-3.5 py-1.5 rounded-lg shadow-lg border';
+/** For a mouse that isn't there. Always the same list, so that nothing is drawn again for it. */
+const NO_THOUGHTS: MouseTrackState['thoughts'] = [];
 
 function choiceButtonClass(isSelected: boolean): string {
   return isSelected
@@ -217,6 +222,7 @@ export class Controls {
   private readonly logitsRowB: HTMLElement;
   private readonly logitsValuesB: HTMLElement;
 
+  private readonly thoughtViews: Record<MouseTrackState['slot'], ThoughtsView>;
   private readonly toastEl: HTMLElement;
   private toastTimer: number | null = null;
   private copyResetTimer: number | null = null;
@@ -577,6 +583,10 @@ export class Controls {
                 <span id="mz-logits-val-b" class="text-slate-200"></span>
               </div>
             </div>
+
+            <!-- What a mouse that questions its route has thought in this run -->
+            ${thoughtListHtml('A')}
+            ${thoughtListHtml('B')}
           </section>
         </aside>
 
@@ -593,8 +603,12 @@ export class Controls {
             </div>
           </div>
 
-          <!-- Toast Notification -->
-          <div id="mz-toast" class="pointer-events-none opacity-0 transition-opacity duration-200 absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-lg text-xs font-medium shadow-lg border bg-slate-900/95 border-slate-700 text-slate-100"></div>
+          <!-- The newest thought of each mouse that questions its route, and the toast below them -->
+          <div class="pointer-events-none absolute top-3 inset-x-3 z-30 flex flex-col items-center gap-1.5 text-xs font-medium">
+            ${thoughtStripHtml('A')}
+            ${thoughtStripHtml('B')}
+            <div id="mz-toast" class="${TOAST_CLASS} opacity-0 bg-slate-900/95 border-slate-700 text-slate-100"></div>
+          </div>
 
           <!-- Bottom Legend & Coordinate Readout -->
           <div class="pointer-events-none absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 z-10">
@@ -844,6 +858,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.logitsRowB = root.querySelector('#mz-logits-row-b') as HTMLElement;
     this.logitsValuesB = root.querySelector('#mz-logits-val-b') as HTMLElement;
 
+    this.thoughtViews = { A: new ThoughtsView(root, 'A'), B: new ThoughtsView(root, 'B') };
     this.toastEl = root.querySelector('#mz-toast') as HTMLElement;
 
     // Populate Size Preset Buttons
@@ -1285,10 +1300,11 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       window.clearTimeout(this.toastTimer);
     }
     this.toastEl.textContent = message;
-    this.toastEl.className =
+    const colors =
       tone === 'error'
-        ? 'pointer-events-none opacity-100 transition-opacity duration-200 absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-lg text-xs font-medium shadow-lg border bg-rose-950/95 border-rose-500/60 text-rose-200'
-        : 'pointer-events-none opacity-100 transition-opacity duration-200 absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-lg text-xs font-medium shadow-lg border bg-slate-900/95 border-sky-500/40 text-slate-100';
+        ? 'bg-rose-950/95 border-rose-500/60 text-rose-200'
+        : 'bg-slate-900/95 border-sky-500/40 text-slate-100';
+    this.toastEl.className = `${TOAST_CLASS} opacity-100 ${colors}`;
 
     this.toastTimer = window.setTimeout(() => {
       this.toastEl.classList.remove('opacity-100');
@@ -1408,6 +1424,9 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.logitsTitle.textContent = isPickingDirections ? 'AI Action Logits [N, E, S, W]' : 'AI Search Scores';
     this.showLogitsRow(this.logitsRowA, this.logitsValuesA, logitsA);
     this.showLogitsRow(this.logitsRowB, this.logitsValuesB, logitsB);
+
+    this.thoughtViews.A.update(trackA.thoughts, watchedSlot !== 'B');
+    this.thoughtViews.B.update(trackB?.thoughts ?? NO_THOUGHTS, watchedSlot !== 'A');
   }
 
   /** A mouse that makes a single run searches all the way, and never makes a fast run. */
