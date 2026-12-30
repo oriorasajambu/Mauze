@@ -152,6 +152,8 @@ export class Controls {
   private routeLengths: number[] = [];
   private readonly seedInput: HTMLInputElement;
   private readonly genSelect: HTMLSelectElement;
+  private readonly genDescription: HTMLElement;
+  private generators: readonly MazeGeneratorPlugin[] = [];
   private readonly animateCarveCheckbox: HTMLInputElement;
   private readonly povCheckbox: HTMLInputElement;
   private readonly povPicker: HTMLElement;
@@ -243,7 +245,7 @@ export class Controls {
             </div>
             <h1 class="text-base font-bold tracking-wider text-slate-100">MAUZE</h1>
             <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30">
-              v8 Mauze AI
+              v8.1 Mauze AI
             </span>
           </div>
           <span id="mz-summary-badge" class="hidden sm:inline-flex items-center text-xs text-slate-400 bg-slate-800/70 border border-slate-700/70 px-2.5 py-0.5 rounded-md font-mono">
@@ -316,7 +318,8 @@ export class Controls {
 
             <div>
               <label for="mz-gen-select" class="block text-[11px] font-medium text-slate-400 mb-1">Algorithm</label>
-              <select id="mz-gen-select" class="w-full rounded-lg bg-slate-900 border border-slate-700/90 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-sky-500 cursor-pointer"></select>
+              <select id="mz-gen-select" aria-describedby="mz-gen-description" class="w-full rounded-lg bg-slate-900 border border-slate-700/90 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-sky-500 cursor-pointer"></select>
+              <p id="mz-gen-description" class="mt-1 text-[11px] text-slate-400"></p>
             </div>
 
             <div>
@@ -767,6 +770,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
 
     this.seedInput = root.querySelector('#mz-seed-input') as HTMLInputElement;
     this.genSelect = root.querySelector('#mz-gen-select') as HTMLSelectElement;
+    this.genDescription = root.querySelector('#mz-gen-description') as HTMLElement;
     this.animateCarveCheckbox = root.querySelector('#mz-animate-carve') as HTMLInputElement;
     this.povCheckbox = root.querySelector('#mz-pov') as HTMLInputElement;
     this.povPicker = root.querySelector('#mz-pov-picker') as HTMLElement;
@@ -1170,6 +1174,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
   }
 
   populateGenerators(generators: MazeGeneratorPlugin[], selectedId: string): void {
+    this.generators = generators;
     this.genSelect.innerHTML = '';
     for (const gen of generators) {
       const opt = document.createElement('option');
@@ -1177,7 +1182,12 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       opt.textContent = gen.name;
       this.genSelect.appendChild(opt);
     }
-    this.genSelect.value = selectedId;
+    this.selectGenerator(selectedId);
+  }
+
+  private selectGenerator(id: string): void {
+    this.genSelect.value = id;
+    this.genDescription.textContent = this.generators.find((gen) => gen.id === id)?.description ?? '';
   }
 
   populateSolvers(solvers: MazeSolverPlugin[], selectedA: string, selectedB: string): void {
@@ -1225,7 +1235,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.setActiveSize(params.size);
     this.showRoutes(params.routeLengths);
     if (Array.from(this.genSelect.options).some((o) => o.value === params.gen)) {
-      this.genSelect.value = params.gen;
+      this.selectGenerator(params.gen);
     }
     if (Array.from(this.solverASelect.options).some((o) => o.value === params.solverA)) {
       this.solverASelect.value = params.solverA;

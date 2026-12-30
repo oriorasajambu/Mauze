@@ -14,6 +14,7 @@ import {
   openPassageCount,
 } from '../src/core/maze';
 import { recursiveDfsGenerator } from '../src/core/generators/recursiveDfs';
+import { generatorRegistry } from '../src/core/generators/registry';
 import {
   MAX_ROUTE_SPREAD,
   MIN_ROUTE_GAP,
@@ -64,7 +65,11 @@ describe('Mazes with one route', () => {
   });
 });
 
-describe.each([2, 3, 4, 5] as const)('Mazes with %i routes', (count) => {
+const everyKind = generatorRegistry
+  .list()
+  .flatMap(({ id, name }) => ([2, 3, 4, 5] as const).map((count) => ({ generatorId: id, name, count })));
+
+describe.each(everyKind)('$name mazes with $count routes', ({ generatorId, count }) => {
   const minGap = count > 3 ? MIN_ROUTE_GAP_OF_MANY : MIN_ROUTE_GAP;
 
   // Trying every way takes too long on the larger mazes.
@@ -72,7 +77,7 @@ describe.each([2, 3, 4, 5] as const)('Mazes with %i routes', (count) => {
     'have exactly that many ways to the exit, of the lengths reported, on $label',
     (preset) => {
       for (const seed of seedsOf(preset.key)) {
-        const { maze, start, exit, routeLengths } = buildSeededRoutes(seed, preset, count);
+        const { maze, start, exit, routeLengths } = buildSeededRoutes(seed, preset, count, generatorId);
         expect(routeLengths).toHaveLength(count);
         expect(everyRouteLength(maze, start, exit), seed).toEqual(routeLengths);
       }
@@ -82,7 +87,7 @@ describe.each([2, 3, 4, 5] as const)('Mazes with %i routes', (count) => {
 
   it.each(everySize)('have routes that differ enough, and report the shortest one, on $label', (preset) => {
     for (const seed of seedsOf(preset.key)) {
-      const { maze, start, exit, routeLengths } = buildSeededRoutes(seed, preset, count);
+      const { maze, start, exit, routeLengths } = buildSeededRoutes(seed, preset, count, generatorId);
       expect(computeBfsDistances(maze, start).distances[exit], seed).toBe(routeLengths[0]);
       for (let i = 1; i < count; i++) {
         expect(routeLengths[i], seed).toBeGreaterThanOrEqual(routeLengths[i - 1] * minGap);
@@ -94,8 +99,8 @@ describe.each([2, 3, 4, 5] as const)('Mazes with %i routes', (count) => {
 
   it.each(everySize)('are the maze with one route, less a wall for each route added, on $label', (preset) => {
     for (const seed of seedsOf(preset.key)) {
-      const { maze, opened } = buildSeededRoutes(seed, preset, count);
-      const { maze: rebuilt } = buildSeededMaze(seed, preset);
+      const { maze, opened } = buildSeededRoutes(seed, preset, count, generatorId);
+      const { maze: rebuilt } = buildSeededMaze(seed, preset, generatorId);
       expect(opened).toHaveLength(count - 1);
       for (const [from, to] of opened) {
         expect(rebuilt.walls[from] & directionBetween(preset.width, from, to)!, seed).not.toBe(0);
@@ -113,7 +118,7 @@ describe.each([2, 3, 4, 5] as const)('Mazes with %i routes', (count) => {
       opened,
     ];
     for (const seed of seedsOf(preset.key).slice(0, 10)) {
-      expect(pick(buildSeededRoutes(seed, preset, count))).toEqual(pick(buildSeededRoutes(seed, preset, count)));
+      expect(pick(buildSeededRoutes(seed, preset, count, generatorId))).toEqual(pick(buildSeededRoutes(seed, preset, count, generatorId)));
     }
   });
 });

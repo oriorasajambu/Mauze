@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildSeededMaze, buildSeededRoutes } from '../scripts/seededMaze';
 import { MazeMap } from '../src/core/ai/mazeMap';
+import { generatorRegistry } from '../src/core/generators/registry';
 import {
   DIRECTIONS,
   E,
@@ -134,12 +135,16 @@ describe.each(Object.values(MAZE_SIZE_PRESETS))('The map on $label mazes', ({ ke
   }, 60_000);
 });
 
-describe.each([2, 3, 4, 5] as const)('The map on mazes with %i routes', (count) => {
+const everyKind = generatorRegistry
+  .list()
+  .flatMap(({ id, name }) => ([2, 3, 4, 5] as const).map((count) => ({ generatorId: id, name, count })));
+
+describe.each(everyKind)('The map on $name mazes with $count routes', ({ generatorId, count }) => {
   it.each(Object.values(MAZE_SIZE_PRESETS))('never closes the last way to the exit on $label', (preset) => {
     const mazes = { small: 60, medium: 15, big: 3, massive: 1 }[preset.key];
     const problems: string[] = [];
     for (let i = 0; i < mazes; i++) {
-      const { maze, start, exit } = buildSeededRoutes(`map-routes-${preset.key}-${i}`, preset, count);
+      const { maze, start, exit } = buildSeededRoutes(`map-routes-${preset.key}-${i}`, preset, count, generatorId);
       const isOpen = (from: number, to: number) => canMove(maze, from, directionBetween(maze.width, from, to)!);
       const rng = createRng(`walk-${i}`);
       const map = new MazeMap(maze, start, exit, 11);

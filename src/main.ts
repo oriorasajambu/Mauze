@@ -2,18 +2,17 @@ import './style.css';
 
 import { SAMPLE_MODEL_FILENAME, buildSampleSafetensorsBytes } from './core/ai/sampleModel';
 import type { CarveEvent } from './core/events';
-import { type GenerationOutput, generatorRegistry } from './core/generators/registry';
+import { generatorRegistry } from './core/generators/registry';
 import {
   MAZE_SIZE_PRESETS,
   type MazeGrid,
   type MazeSizeKey,
   computeBfsDistances,
-  pickFarthestDeadEndExit,
-  pickRandomStart,
   toIndex,
 } from './core/maze';
-import { type Rng, createRng, generateRandomSeed } from './core/rng';
-import { type RouteCount, addRoutes, findRoutes, withOpenings } from './core/routes';
+import { buildMaze } from './core/mazeBuilder';
+import { createRng, generateRandomSeed } from './core/rng';
+import { type RouteCount, findRoutes, withOpenings } from './core/routes';
 import { isLazySolver } from './core/solvers/builtInSolver';
 import { createModelSolver } from './core/solvers/modelSolver';
 import {
@@ -85,18 +84,6 @@ function slugifyModelId(filename: string, index: number): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 24);
   return `byo-${stem || 'model'}-${index}`;
-}
-
-/** Where the mice start and where they must get to, and the ways between. Opens walls in `maze` for more than one. */
-function placeRoutes({ maze, events }: GenerationOutput, count: RouteCount, rootRng: Rng) {
-  const placementRng = rootRng.fork('placement');
-  const start = pickRandomStart(maze, placementRng);
-  if (count === 1) {
-    const { exitIndex, shortestPathLength } = pickFarthestDeadEndExit(maze, start, placementRng, 0.1);
-    return { start, exit: exitIndex, routeLengths: [shortestPathLength], carveEvents: events };
-  }
-  const { opened, ...routes } = addRoutes(maze, start, count, rootRng.fork('routes'));
-  return { ...routes, carveEvents: withOpenings(events, maze.width, opened) };
 }
 
 /** Stands in for the run of an AI mouse until it is there: the mouse waits at Start. */
@@ -604,21 +591,13 @@ function bootstrap(): void {
 
   function generateAndLoadMaze(options: { refitCamera: boolean; autoSolve: boolean }): void {
     const preset = MAZE_SIZE_PRESETS[currentUrlState.size];
-    const rootRng = createRng(currentUrlState.seed);
-    const genPlugin = generatorRegistry.get(currentUrlState.gen);
-
-    const genOutput = genPlugin.generate({
-      width: preset.width,
-      height: preset.height,
-      rng: rootRng.fork('generator'),
-    });
-
-    const routes = placeRoutes(genOutput, currentUrlState.routes, rootRng);
-    const { start: startIndex, exit: exitIndex, routeLengths, carveEvents } = routes;
+    const generator = generatorRegistry.get(currentUrlState.gen);
+    const built = buildMaze(createRng(currentUrlState.seed), generator, preset, currentUrlState.routes);
+    const { maze, start: startIndex, exit: exitIndex, routeLengths } = built;
     const [shortestPathLength] = routeLengths;
 
     const { solverA, solverB, waiting } = runConfiguredSolvers(
-      genOutput.maze,
+      maze,
       startIndex,
       exitIndex,
       shortestPathLength,
@@ -630,15 +609,15 @@ function bootstrap(): void {
     activeContext = {
       seed: currentUrlState.seed,
       sizePreset: preset.key,
-      generatorId: genOutput.generatorId,
-      generatorName: genOutput.generatorName,
-      finalMaze: genOutput.maze,
-      carveEvents,
+      generatorId: generator.id,
+      generatorName: generator.name,
+      finalMaze: maze,
+      carveEvents: withOpenings(built.carveEvents, maze.width, built.opened),
       startIndex,
       exitIndex,
       shortestPathLength,
       routeLengths,
-      distancesFromStart: computeBfsDistances(genOutput.maze, startIndex).distances,
+      distancesFromStart: computeBfsDistances(maze, startIndex).distances,
       solverA,
       solverB,
       isImported: false,
