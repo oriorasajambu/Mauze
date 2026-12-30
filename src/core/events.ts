@@ -60,6 +60,11 @@ export type SolveEvent =
       logits?: [number, number, number, number];
       /** Only from a mouse that searches first and then runs */
       leg?: MoveLeg;
+      /**
+       * Only from a mouse that sees ahead. True where it stops on its way into `to`, because it has not seen all the
+       * walls of that cell yet.
+       */
+      looks?: boolean;
       choice?: MoveChoice;
     }
   | {

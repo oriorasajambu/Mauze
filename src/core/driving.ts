@@ -40,19 +40,41 @@ export interface TimedRun extends DriveTimes {
   eventSeconds: Float64Array;
 }
 
+/**
+ * How a mouse takes a corner. A `square` one turns in the middle of a cell. A `diagonal` one turns in the middles of the
+ * openings on both sides of it, so it drives a staircase of cells as one straight.
+ */
+export type CornerStyle = 'square' | 'diagonal';
+
 interface Step {
   from: number;
   to: number;
   leg?: MoveLeg;
+  looks?: boolean;
+}
+
+/** A part of a walk without a turn or a stop in it */
+interface Stretch {
+  /** The step it belongs to */
+  step: number;
+  /** The same number for the same direction. Only stretches that are both diagonal, or both not, compare. */
+  heading: number;
+  isDiagonal: boolean;
+  cells: number;
+  /** Whether the mouse stops before it, so that it can't be the rest of a longer straight */
+  isNewStart: boolean;
 }
 
 /**
- * How long a recorded run would take in a real maze. The mouse turns in the middle of a cell, and starts at the speed of
- * a turn.
+ * How long a recorded run would take in a real maze. Every leg starts in the middle of a cell, at the speed of a turn.
  *
  * A\* and BFS jump between branches, so their search is no walk that could be timed. Only the way they found is.
  */
-export function timeRun({ events, finalPath }: { events: readonly SolveEvent[]; finalPath: readonly number[] }): TimedRun {
+export function timeRun(
+  { events, finalPath }: { events: readonly SolveEvent[]; finalPath: readonly number[] },
+  corners: CornerStyle = 'square',
+): TimedRun {
+  const timeSteps = corners === 'square' ? timeSquareSteps : timeDiagonalSteps;
   const eventSeconds = new Float64Array(events.length);
   const moveAt: number[] = [];
   const moves: Step[] = [];
@@ -80,28 +102,79 @@ export function timeRun({ events, finalPath }: { events: readonly SolveEvent[]; 
   return { search, run, eventSeconds };
 }
 
-/** The time of every step of a walk. The steps of a straight share its time equally. */
-function timeSteps(steps: readonly Step[]): number[] {
+/** The time of every step of a walk that turns in the middles of cells */
+function timeSquareSteps(steps: readonly Step[]): number[] {
   const seconds = new Array<number>(steps.length).fill(0);
   const visited = new Set(steps.slice(0, 1).map(({ from }) => from));
-  let straightFrom = 0;
-
-  steps.forEach(({ from, to, leg }, i) => {
-    const before = steps[i - 1];
+  let hasStopped = false;
+  const stretches = steps.map(({ from, to, leg }, step): Stretch => {
+    const before = steps[step - 1];
     const heading = to - from;
-    const isTurningRound = before !== undefined && heading === before.from - before.to;
     // The fast run is a start of its own, so the clock doesn't see the mouse turn round for it.
-    if (isTurningRound && !(leg === 'run' && before.leg !== 'run')) seconds[i] += TURN_ROUND_SECONDS;
+    if (heading === before?.from - before?.to && !startsRun(steps, step)) seconds[step] += TURN_ROUND_SECONDS;
 
-    const isNew = !visited.has(to) && leg !== 'run';
+    const isNewStart = hasStopped || leg !== before?.leg;
+    hasStopped = !visited.has(to) && leg !== 'run';
     visited.add(to);
-    if (isNew) seconds[i] += NEW_CELL_SECONDS;
+    if (hasStopped) seconds[step] += NEW_CELL_SECONDS;
+    return { step, heading, isDiagonal: false, cells: 1, isNewStart };
+  });
+  return addStraights(stretches, seconds);
+}
 
-    const next = steps[i + 1];
-    if (next && !isNew && next.to - next.from === heading && next.leg === leg) return;
-    const length = i + 1 - straightFrom;
-    for (let on = straightFrom; on <= i; on++) seconds[on] += straightSeconds(length) / length;
+/**
+ * The time of every step of a walk that turns in the middles of openings. A step ends in the opening into its cell, which
+ * is also where the mouse stops to look. Only the last step before the fast run, and the last of all, go on to the middle.
+ */
+function timeDiagonalSteps(steps: readonly Step[]): number[] {
+  const seconds = new Array<number>(steps.length).fill(0);
+  const stretches: Stretch[] = [];
+  steps.forEach(({ from, to, leg, looks }, step) => {
+    const before = steps[step - 1];
+    const heading = to - from;
+    const straight = (cells: number, isNewStart = false): Stretch => {
+      return { step, heading, isDiagonal: false, cells, isNewStart };
+    };
+
+    if (!before || startsRun(steps, step)) {
+      stretches.push(straight(0.5, true));
+    } else {
+      const headingBefore = before.to - before.from;
+      const isNewStart = before.looks === true || leg !== before.leg;
+      if (heading === headingBefore) {
+        stretches.push(straight(1, isNewStart));
+      } else if (heading === -headingBefore) {
+        seconds[step] += TURN_ROUND_SECONDS;
+        stretches.push({ ...straight(0.5, isNewStart), heading: headingBefore }, straight(0.5));
+      } else {
+        const diagonal = { heading: heading + headingBefore, isDiagonal: true, cells: Math.SQRT1_2 };
+        stretches.push({ ...straight(1, isNewStart), ...diagonal });
+      }
+    }
+    if (looks) seconds[step] += NEW_CELL_SECONDS;
+    if (step === steps.length - 1 || startsRun(steps, step + 1)) stretches.push(straight(0.5, looks));
+  });
+  return addStraights(stretches, seconds);
+}
+
+function startsRun(steps: readonly Step[], step: number): boolean {
+  return steps[step].leg === 'run' && steps[step - 1]?.leg !== 'run';
+}
+
+/** Add the time of each straight to the steps it belongs to, in equal shares per meter. */
+function addStraights(stretches: readonly Stretch[], seconds: number[]): number[] {
+  let straightFrom = 0;
+  let cells = 0;
+  stretches.forEach((stretch, i) => {
+    cells += stretch.cells;
+    const next = stretches[i + 1];
+    const goesOn =
+      next && !next.isNewStart && next.heading === stretch.heading && next.isDiagonal === stretch.isDiagonal;
+    if (goesOn) return;
+    const straight = straightSeconds(cells);
+    for (const part of stretches.slice(straightFrom, i + 1)) seconds[part.step] += (straight * part.cells) / cells;
     straightFrom = i + 1;
+    cells = 0;
   });
   return seconds;
 }
