@@ -2,13 +2,17 @@
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { compileMauzeAiModel } from '../src/core/ai/inference';
+import { chooseCloseFirst } from '../src/core/ai/lookoutChoice';
 import { chooseByFloodFill } from '../src/core/ai/openingChoice';
 import { parseSafetensors } from '../src/core/ai/safetensors';
+import { DriveSearch } from '../src/core/driveSearch';
+import { timeRun } from '../src/core/driving';
 import type { MazeSizeKey } from '../src/core/maze';
 import { createRng } from '../src/core/rng';
 import { ROUTE_COUNTS, type RouteCount } from '../src/core/routes';
 import { createHuntSolverPlugin } from '../src/core/solvers/huntSolver';
-import type { MazeSolverPlugin, SolverRunOutput } from '../src/core/solvers/registry';
+import { createRaceSolverPlugin } from '../src/core/solvers/raceSolver';
+import type { MazeSolverPlugin, SolverRunInput, SolverRunOutput } from '../src/core/solvers/registry';
 import { type AiTerminationReason, createSafetensorsSolverPlugin } from '../src/core/solvers/safetensorsSolver';
 
 const RESAMPLES = 10_000;
@@ -27,8 +31,22 @@ export interface MazeOutcome {
   steps: number;
   /** Shortest route divided by the steps taken, or 0 when the maze was not solved */
   ratio: number;
-  /** For a mouse that searches first and then runs: the steps before the fast run, and whether that was the shortest */
-  search?: { explored: number; walkedBack: number; isShortest: boolean };
+  /** Only for a mouse that searches first and then runs */
+  search?: SearchOutcome;
+}
+
+export interface SearchOutcome {
+  /** Before the fast run */
+  steps: Leg;
+  /** The same in seconds, if the mouse cuts corners */
+  seconds: Leg;
+  /** Whether the fast run is the shortest one, or the quickest one for a mouse that goes by time */
+  isBest: boolean;
+}
+
+export interface Leg {
+  explored: number;
+  walkedBack: number;
 }
 
 export interface CompareResult {
@@ -47,6 +65,9 @@ export function routeCount(value: string): RouteCount {
 /** Stands in for a file name: the mouse that a `mauze-ai-v4` model has to beat. It is not in the app. */
 export const FLOOD_FILL = 'flood-fill';
 
+/** The same for `mauze-ai-v5` */
+export const CLOSE_FIRST = 'close-first';
+
 export async function loadModel(path: string): Promise<MazeSolverPlugin> {
   if (path === FLOOD_FILL) {
     return createHuntSolverPlugin({
@@ -58,26 +79,58 @@ export async function loadModel(path: string): Promise<MazeSolverPlugin> {
       chooseOpening: chooseByFloodFill,
     });
   }
+  if (path === CLOSE_FIRST) {
+    return createRaceSolverPlugin({
+      id: CLOSE_FIRST,
+      name: 'Close first',
+      shortName: 'Close first',
+      category: 'classic',
+      description: 'Looks where it can be soonest.',
+      chooseLookout: chooseCloseFirst,
+    });
+  }
   const parsed = parseSafetensors(await readFile(path), basename(path));
   return createSafetensorsSolverPlugin(compileMauzeAiModel(parsed), { solverId: path });
 }
 
-export function toOutcome({ metrics, modelMeta }: SolverRunOutput): MazeOutcome {
-  const { stepsTaken, optimalPathRatio, legSteps, shortestPathLength } = metrics;
+/** Whether a mouse goes by time, so that its fast run is the quickest one and not always the shortest */
+export function racesTheClock({ events }: SolverRunOutput): boolean {
+  return events.some((event) => event.type === 'move' && event.looks !== undefined);
+}
+
+export function toOutcome(run: SolverRunOutput, input: SolverRunInput): MazeOutcome {
+  const { stepsTaken, optimalPathRatio, legSteps } = run.metrics;
   return {
-    reason: modelMeta?.terminationReason as AiTerminationReason,
+    reason: run.modelMeta?.terminationReason as AiTerminationReason,
     steps: stepsTaken,
     ratio: optimalPathRatio,
-    ...(legSteps
-      ? {
-          search: {
-            explored: legSteps.explore,
-            walkedBack: legSteps.return,
-            isShortest: legSteps.run === shortestPathLength,
-          },
-        }
-      : {}),
+    ...(legSteps ? { search: toSearchOutcome(run, input) } : {}),
   };
+}
+
+function toSearchOutcome(run: SolverRunOutput, { maze, start, exit, shortestPathLength }: SolverRunInput): SearchOutcome {
+  const legSteps = run.metrics.legSteps!;
+  const isRacer = racesTheClock(run);
+  // Every mouse drives alike here, so that only what it sees and where it goes make a difference. One that sees nothing
+  // but its own cell stops in every cell it has not been in.
+  const events = run.events.map((event) =>
+    !isRacer && event.type === 'move' && event.leg === 'explore' ? { ...event, looks: !event.backtrack } : event,
+  );
+  const { run: runSeconds, eventSeconds } = timeRun({ ...run, events }, 'diagonal');
+  const seconds: Leg = { explored: 0, walkedBack: 0 };
+  events.forEach((event, i) => {
+    if (event.type !== 'move') return;
+    if (event.leg === 'explore') seconds.explored += eventSeconds[i];
+    if (event.leg === 'return') seconds.walkedBack += eventSeconds[i];
+  });
+
+  let isBest = legSteps.run === shortestPathLength;
+  if (isRacer) {
+    const drives = new DriveSearch(maze.walls, maze.width);
+    drives.startFrom({ cell: start, side: null }, { cell: exit });
+    isBest = Math.abs(drives.reachTarget() - runSeconds!) < 1e-6;
+  }
+  return { steps: { explored: legSteps.explore, walkedBack: legSteps.return }, seconds, isBest };
 }
 
 export const mean = (values: readonly number[]) =>

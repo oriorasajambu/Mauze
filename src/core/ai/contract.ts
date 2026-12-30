@@ -13,7 +13,8 @@ import {
 
 /**
  * What a Mauze AI model sees and answers. With `mauze-ai-v4` it scores one opening at a time, for a mouse that explores
- * first and then runs: `openingFeatures.ts` lists its inputs. The contracts before that pick the direction of the next
+ * first and then runs: `openingFeatures.ts` lists its inputs. With `mauze-ai-v5` it scores one lookout at a time, for a
+ * mouse that races the clock: see `lookoutFeatures.ts`. The contracts before those two pick the direction of the next
  * step. They all have the layout below, and differ only in how wide the window around the mouse is, and in whether the
  * app keeps a map for the mouse. The input is a flat Float32Array: 12 leading values, then a
  * [5, window, window] patch for 2D CNN models:
@@ -38,6 +39,12 @@ export const ACTION_DIM = 4 as const;
 /** Length of the input for one opening. `describeOpenings` in `openingFeatures.ts` fills it. */
 export const OPENING_DIM = 22 as const;
 
+/** Length of the input for one lookout. `describeLookouts` in `lookoutFeatures.ts` fills it. */
+export const LOOKOUT_DIM = 24 as const;
+
+/** What the model scores: each direction of the next step, or one place to explore at a time */
+export type ModelAnswer = 'directions' | 'opening' | 'lookout';
+
 export interface ModelContract {
   readonly version: string;
   /** Cells across the window, an odd number. 1 for a mouse that sees only the walls of the cell it stands in */
@@ -48,16 +55,20 @@ export interface ModelContract {
   readonly observationDim: number;
   /** The app remembers every cell the mouse has seen and keeps it out of proven dead ends */
   readonly usesMap: boolean;
-  /** The mouse explores until it has proven the shortest route, and runs it then. The model picks where to explore next */
-  readonly searchesFirst: boolean;
-  /** Length of the answer: a score for each direction, or a single one for the opening */
+  /**
+   * With `directions` the mouse makes a single run. With the others it explores until it has proven the best route, and
+   * runs it then. The best is the shortest one for a mouse that picks openings, and the quickest one for a mouse that
+   * picks lookouts.
+   */
+  readonly scores: ModelAnswer;
+  /** Length of the answer: a score for each direction, or a single one */
   readonly answerDim: number;
 }
 
 function defineContract(version: string, windowSize: number, { usesMap = false } = {}): ModelContract {
   const patchCells = windowSize * windowSize;
   const observationDim = OBS_HEADER_DIM + OBS_PATCH_CHANNELS * patchCells;
-  return { version, windowSize, patchCells, observationDim, usesMap, searchesFirst: false, answerDim: ACTION_DIM };
+  return { version, windowSize, patchCells, observationDim, usesMap, scores: 'directions', answerDim: ACTION_DIM };
 }
 
 /** Frozen. A model file that names no contract follows this one. */
@@ -68,16 +79,21 @@ export const MAUZE_AI_V2 = defineContract('mauze-ai-v2', 11);
 export const MAUZE_AI_V3 = defineContract('mauze-ai-v3', 11, { usesMap: true });
 /** The contracts whose models see a window and pick the direction of every step */
 export const WINDOW_CONTRACTS: readonly ModelContract[] = [MAUZE_AI_V1, MAUZE_AI_V2, MAUZE_AI_V3];
-export const MAUZE_AI_V4: ModelContract = {
-  version: 'mauze-ai-v4',
-  windowSize: 1,
-  patchCells: 0,
-  observationDim: OPENING_DIM,
-  usesMap: false,
-  searchesFirst: true,
-  answerDim: 1,
-};
-export const MODEL_CONTRACTS: readonly ModelContract[] = [...WINDOW_CONTRACTS, MAUZE_AI_V4];
+
+/** The mouse sees no window, and the model answers with a single score. */
+function defineSearchContract(version: string, scores: 'opening' | 'lookout', observationDim: number): ModelContract {
+  return { version, windowSize: 1, patchCells: 0, observationDim, usesMap: false, scores, answerDim: 1 };
+}
+
+/** Frozen */
+export const MAUZE_AI_V4 = defineSearchContract('mauze-ai-v4', 'opening', OPENING_DIM);
+export const MAUZE_AI_V5 = defineSearchContract('mauze-ai-v5', 'lookout', LOOKOUT_DIM);
+export const MODEL_CONTRACTS: readonly ModelContract[] = [...WINDOW_CONTRACTS, MAUZE_AI_V4, MAUZE_AI_V5];
+
+/** The contract of the model that played a recorded run. None for a mouse without a model */
+export function contractOf({ modelMeta }: { modelMeta?: Record<string, unknown> }): ModelContract | undefined {
+  return MODEL_CONTRACTS.find(({ version }) => version === modelMeta?.contractVersion);
+}
 
 export const ACTION_DIRECTIONS: readonly [DirectionBit, DirectionBit, DirectionBit, DirectionBit] = [
   N,

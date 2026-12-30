@@ -98,10 +98,12 @@ def _search(steps, walls, target, width, queue):
 @njit(cache=True)
 def _lengthen(steps, walls, changed, count, width, scratch):
     """Update `steps` after new walls at the first `count` cells of `changed` (src/core/ai/hopefulDistances.ts)."""
-    first, following, waiting = scratch[0], scratch[1], scratch[2]
+    first, following, waiting, queue = scratch[0], scratch[1], scratch[2], scratch[3]
     offsets = (-width, 1, width, -1)
-    longest = steps.shape[0] - 1
-    nearest, farthest = longest, 0
+    total = steps.shape[0]
+
+    # Drop every distance that no neighbour backs up any more.
+    nearest, farthest = total, 0
     for i in range(count):
         cell = changed[i]
         at = steps[cell]
@@ -112,7 +114,7 @@ def _lengthen(steps, walls, changed, count, width, scratch):
         first[at] = cell
         nearest = min(nearest, at)
         farthest = max(farthest, at)
-
+    lost = 0
     distance = nearest
     while distance <= farthest:
         cell = first[distance]
@@ -129,6 +131,9 @@ def _lengthen(steps, walls, changed, count, width, scratch):
                 break
         if keeps:
             continue
+        steps[cell] = FAR
+        queue[lost] = cell
+        lost += 1
         for d in range(4):
             if mask >> d & 1:
                 continue
@@ -139,14 +144,49 @@ def _lengthen(steps, walls, changed, count, width, scratch):
             following[beyond] = first[distance + 1]
             first[distance + 1] = beyond
             farthest = max(farthest, distance + 1)
-        if distance + 2 > longest:
-            steps[cell] = FAR
-        else:
-            steps[cell] = distance + 2
-            waiting[cell] = 1
-            following[cell] = first[distance + 2]
-            first[distance + 2] = cell
-            farthest = max(farthest, distance + 2)
+    if lost == 0:
+        return
+
+    # Search those cells again, from all the cells around them at once.
+    nearest, farthest = total, 0
+    for i in range(lost):
+        cell = queue[i]
+        at = FAR
+        for d in range(4):
+            if not walls[cell] >> d & 1:
+                at = min(at, steps[cell + offsets[d]] + 1)
+        if at >= FAR:
+            continue
+        waiting[cell] = 1
+        following[cell] = first[at]
+        first[at] = cell
+        nearest = min(nearest, at)
+        farthest = max(farthest, at)
+    head = tail = 0
+    distance = nearest
+    while distance <= farthest or head < tail:
+        cell = first[distance]
+        while cell != -1:
+            first[distance] = following[cell]
+            waiting[cell] = 0
+            if steps[cell] == FAR:
+                steps[cell] = distance
+                queue[tail] = cell
+                tail += 1
+            cell = first[distance]
+        end = tail
+        while head < end:
+            cell = queue[head]
+            head += 1
+            for d in range(4):
+                if walls[cell] >> d & 1:
+                    continue
+                beyond = cell + offsets[d]
+                if steps[beyond] == FAR:
+                    steps[beyond] = distance + 1
+                    queue[tail] = beyond
+                    tail += 1
+        distance += 1
 
 
 @njit(cache=True)

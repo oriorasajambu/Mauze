@@ -303,10 +303,13 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
   const contract = findContract(parsed);
   const { observationDim, windowSize, answerDim } = contract;
   const patchShape = `[${OBS_PATCH_CHANNELS}, ${windowSize}, ${windowSize}]`;
-  const inputLayout = contract.searchesFirst
-    ? 'the numbers that describe one opening'
-    : `${OBS_HEADER_DIM} ego header + ${patchShape} local patch`;
-  const answer = contract.searchesFirst ? 'a single score for the opening' : `${answerDim} logits mapped to [N, E, S, W]`;
+  const picksDirections = contract.scores === 'directions';
+  const inputLayout = picksDirections
+    ? `${OBS_HEADER_DIM} ego header + ${patchShape} local patch`
+    : `the numbers that describe one ${contract.scores}`;
+  const answer = picksDirections
+    ? `${answerDim} logits mapped to [N, E, S, W]`
+    : `a single score for the ${contract.scores}`;
   const contractError = (message: string) => new ModelContractError(`${message} Contract: ${contract.version}.`);
 
   const activation = parseActivation(parsed.metadata.activation);
@@ -369,7 +372,7 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
 
   if (orderedPrefixes.length === 0) {
     throw contractError(
-      `No policy weight tensors found in "${parsed.filename}". Expected Linear ([out, ${observationDim}] -> ... -> [${answerDim}, hidden])${contract.searchesFirst ? '' : ' or Conv2d+Linear'} weights.`,
+      `No policy weight tensors found in "${parsed.filename}". Expected Linear ([out, ${observationDim}] -> ... -> [${answerDim}, hidden])${picksDirections ? ' or Conv2d+Linear' : ''} weights.`,
     );
   }
 
@@ -407,7 +410,7 @@ export function compileMauzeAiModel(parsed: ParsedSafetensorsFile): CompiledMauz
   const convLayers: Conv2dLayerSpec[] = [];
   let cnnConcatHeader = true;
 
-  if (rawConvPrefixes.length > 0 && contract.searchesFirst) {
+  if (rawConvPrefixes.length > 0 && !picksDirections) {
     throw contractError(`Conv2d tensor "${weightMap.get(rawConvPrefixes[0])!.name}" has no window to read. Use Linear layers only.`);
   }
   if (rawConvPrefixes.length > 0) {

@@ -1,4 +1,5 @@
-import type { MousePlace } from '../driveSearch';
+import type { CompiledMauzeModel } from './inference';
+import { describeLookouts } from './lookoutFeatures';
 import type { Lookout, RaceMap } from './raceMap';
 
 export interface LookoutChoice {
@@ -8,7 +9,7 @@ export interface LookoutChoice {
 }
 
 /** Picks where the mouse looks next. `lookouts` has at least two. */
-export type LookoutChooser = (lookouts: readonly Lookout[], mouse: MousePlace, map: RaceMap) => LookoutChoice;
+export type LookoutChooser = (lookouts: readonly Lookout[], map: RaceMap) => LookoutChoice;
 
 /** About what a step takes on a way with many turns, times a tenth, which came out best in trials */
 const SECONDS_PER_HOPEFUL_STEP = 0.038;
@@ -22,3 +23,19 @@ export const chooseCloseFirst: LookoutChooser = (lookouts) => {
     secondsFromMouse + SECONDS_PER_HOPEFUL_STEP * hopefulStepsToExit;
   return { lookout: lookouts.reduce((best, candidate) => (cost(candidate) < cost(best) ? candidate : best)) };
 };
+
+/** Asks a `mauze-ai-v5` model to score every lookout and takes the lowest. Between equals, the one it is at soonest. */
+export function createLookoutModelChooser(model: CompiledMauzeModel): LookoutChooser {
+  const answer = new Float32Array(1);
+  return (lookouts, map) => {
+    let best = lookouts[0];
+    let score = Infinity;
+    describeLookouts(lookouts, map, (features, lookout) => {
+      const [value] = model.forward(features, answer);
+      if (!(value < score)) return;
+      score = value;
+      best = lookout;
+    });
+    return { lookout: best, score };
+  };
+}

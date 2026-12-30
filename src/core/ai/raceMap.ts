@@ -1,7 +1,8 @@
 import { DriveSearch, type MousePlace } from '../driveSearch';
-import { DIRECTIONS, type MazeGrid, hasWallByIndex, neighborIndex } from '../maze';
+import { DIRECTIONS, type MazeGrid, hasWallByIndex, neighborIndex, toCoords } from '../maze';
 import { ExitArea } from './exitArea';
 import { HopefulDistances } from './hopefulDistances';
+import { KnownSteps } from './knownSteps';
 
 /** How far the mouse sees: so many cells straight on, and so many rows and columns along each diagonal */
 export const SIGHT_CELLS = 7;
@@ -18,7 +19,23 @@ export interface Lookout {
   hopefulStepsToExit: number;
 }
 
-const NO_KNOWN_WAY = 0x3fffffff;
+/** What a cell has where the mouse has not looked */
+export interface UnseenSides {
+  /** How many sides the mouse has not seen */
+  unseen: number;
+  /** How many of those have a cell behind them that it knows no way to */
+  intoUnknown: number;
+  /** Whether the hopeful way to the far end gets shorter through one of them */
+  leadsOn: boolean;
+  /**
+   * How much shorter than the best known route one could be that comes here along known openings and goes on by the
+   * hopeful way, or 0 until the mouse knows a route
+   */
+  possibleSaving: number;
+}
+
+/** `seenShareNear` looks at the cells at most this many rows and columns away. */
+const NEARBY_RADIUS = 3;
 /** Two drives that differ by less take the same time. Only the order of their sums is different. */
 const SAME_TIME = 1e-9;
 
@@ -34,9 +51,13 @@ const LINES_OF_SIGHT = [0, 1, 2, 3].map((ahead) => [
  * diagonals, up to the first wall that is in the way. It also knows how large the maze is and where the exit is.
  *
  * It answers where a look is still worth it. As long as no way to the exit is known, that is where the exit could be
- * behind. After that, it is where a shorter route could still lead through, and at last where a quicker one could. Once
- * nothing is left, the quickest drive the mouse knows is the quickest of all: even if every unseen wall were open, no
- * other would beat it.
+ * behind. After that, it is where a shorter route could still leave the known openings, and at last where a quicker drive
+ * could. Once nothing is left, the quickest drive the mouse knows is the quickest of all: even if every unseen wall were
+ * open, no other would beat it.
+ *
+ * A shorter route can be ruled out from either end. If the exit has a single way in, the walls around it settle that soon,
+ * so the mouse starts there. If it has more, all of them would have to be followed back, and the start is the better end.
+ * The other end is the "far" one then. Until the mouse knows a route, that is the exit.
  *
  * The check by steps comes first because it is cheap and leaves little to do for the one by time.
  *
@@ -54,16 +75,18 @@ export class RaceMap {
   private readonly notWorthDriving: Uint8Array;
   private readonly offsets: Int32Array;
 
-  /** Steps from the start along openings the mouse knows of. More openings can only make them fewer. */
-  private readonly knownFromStart: Int32Array;
+  private readonly knownFromStart: KnownSteps;
   private readonly hopefulToExit: HopefulDistances;
-  /** Only needed to tell whether a shorter route is possible, so it is made when the mouse knows one. */
-  private hopefulFromStart: HopefulDistances | null = null;
+  /** Both only while the mouse rules out shorter routes from the exit */
+  private knownFromExit: KnownSteps | null = null;
+  private hopefulToStart: HopefulDistances | null = null;
   private readonly exitArea: ExitArea;
 
-  /** The cells the mouse knows a way to but not all the walls of, except those a shorter route can't lead through */
+  /** The cells the mouse knows a way to, except those it was found to have seen all the walls of */
   private unseenCells: number[] = [];
   private readonly isLookout: Uint8Array;
+  /** How many cells were worth a look when the mouse last asked, also those it did not get */
+  lookoutCount = 0;
 
   private readonly knownDrives: DriveSearch;
   /** Only to lookouts, along the ways worth driving. On large mazes that skips most of what the mouse knows. */
@@ -87,19 +110,44 @@ export class RaceMap {
     this.notKnownOpen = new Uint8Array(totalCells).fill(15);
     this.notWorthDriving = new Uint8Array(totalCells).fill(15);
     this.offsets = Int32Array.of(-maze.width, 1, maze.width, -1);
-    this.knownFromStart = new Int32Array(totalCells).fill(NO_KNOWN_WAY);
     this.hopefulToExit = new HopefulDistances(this.knownWalls, maze.width, exit);
     this.exitArea = new ExitArea(maze, this.knownWalls, exit);
     this.isLookout = new Uint8Array(totalCells);
     this.knownDrives = new DriveSearch(this.notKnownOpen, maze.width);
     this.lookoutDrives = new DriveSearch(this.notWorthDriving, maze.width);
     this.hopefulDrives = new DriveSearch(this.knownWalls, maze.width);
-    this.findWayTo(start, 0);
+    this.knownFromStart = new KnownSteps(this.notKnownOpen, maze.width, start, (cell) => {
+      this.unseenCells.push(cell);
+      this.exitArea.remove(cell);
+    });
   }
 
   /** Whether the mouse knows a way to the exit. It may have seen it from afar. */
   get exitFound(): boolean {
-    return this.knownFromStart[this.exit] !== NO_KNOWN_WAY;
+    return this.knownFromStart.has(this.exit);
+  }
+
+  /** Whether the mouse rules out shorter routes from the exit, and not from the start */
+  get isProvingFromExit(): boolean {
+    return this.knownFromExit !== null;
+  }
+
+  get width(): number {
+    return this.maze.width;
+  }
+
+  get height(): number {
+    return this.maze.height;
+  }
+
+  /** The share of the maze that the exit could still be reached through, or 0 once the mouse knows a way to it */
+  get exitAreaShare(): number {
+    return this.exitFound ? 0 : this.exitArea.size / this.knownWalls.length;
+  }
+
+  /** By the shortest way the mouse knows */
+  stepsFromStart(cell: number): number {
+    return this.knownFromStart.steps[cell];
   }
 
   hasSeenAllWalls(cell: number): boolean {
@@ -127,8 +175,8 @@ export class RaceMap {
         this.notWorthDriving[from] &= ~(1 << d);
         this.notWorthDriving[beyond] &= ~(1 << (d ^ 2));
         sawOpening = true;
-        this.findWayTo(beyond, this.knownFromStart[from] + 1);
-        this.findWayTo(from, this.knownFromStart[beyond] + 1);
+        this.knownFromStart.connect(from, beyond);
+        this.knownFromExit?.connect(from, beyond);
       }
       return !isWall;
     };
@@ -147,11 +195,9 @@ export class RaceMap {
 
     if (besideNewWalls.length > 0) {
       this.hopefulToExit.update(besideNewWalls);
-      this.hopefulFromStart?.update(besideNewWalls);
+      this.hopefulToStart?.update(besideNewWalls);
     }
-    if (this.exitFound) {
-      this.hopefulFromStart ??= new HopefulDistances(this.knownWalls, this.maze.width, this.start);
-    }
+    if (this.exitFound) this.pickEnd();
     return sawOpening || besideNewWalls.length > 0;
   }
 
@@ -161,9 +207,11 @@ export class RaceMap {
    */
   lookoutsWorthTrying(mouse: MousePlace): Lookout[] {
     const { isLookout, lookoutDrives } = this;
+    this.dropSeenCells();
     let cells = this.exitFound ? this.whereShorterCouldBe() : this.whereExitCouldBe();
     if (cells.length === 0 && this.exitFound) cells = this.whereQuickerCouldBe();
 
+    this.lookoutCount = cells.length;
     for (const cell of cells) isLookout[cell] = 1;
     const lookouts: Lookout[] = [];
     const wanted = Math.min(cells.length, MOST_LOOKOUTS);
@@ -184,6 +232,52 @@ export class RaceMap {
     return lookouts;
   }
 
+  unseenSidesOf(cell: number): UnseenSides {
+    const { near, far } = this;
+    const sides: UnseenSides = { unseen: 0, intoUnknown: 0, leadsOn: false, possibleSaving: 0 };
+    for (let d = 0; d < 4; d++) {
+      if (!this.isUnseen(cell, d)) continue;
+      const beyond = cell + this.offsets[d];
+      sides.unseen++;
+      if (!this.knownFromStart.has(beyond)) sides.intoUnknown++;
+      if (far[beyond] < far[cell]) sides.leadsOn = true;
+    }
+    if (this.exitFound) sides.possibleSaving = this.stepsFromStart(this.exit) - near[cell] - far[cell];
+    return sides;
+  }
+
+  /** The share of cells with all walls seen, out of those at most 3 rows and 3 columns away from `cell` */
+  seenShareNear(cell: number): number {
+    const { width, height } = this.maze;
+    const { x, y } = toCoords(width, cell);
+    let cells = 0;
+    let seen = 0;
+    for (let row = Math.max(0, y - NEARBY_RADIUS); row <= Math.min(height - 1, y + NEARBY_RADIUS); row++) {
+      for (let column = Math.max(0, x - NEARBY_RADIUS); column <= Math.min(width - 1, x + NEARBY_RADIUS); column++) {
+        cells++;
+        if (this.hasSeenAllWalls(row * width + column)) seen++;
+      }
+    }
+    return seen / cells;
+  }
+
+  /**
+   * How many cells that the mouse knows no way to are joined to the unseen sides of `cell`, if every unseen wall were
+   * open. It stops counting at `most`, because only small pockets are worth telling apart.
+   */
+  hiddenCellsBehind(cell: number, most: number): number {
+    const found = [cell];
+    for (const from of found) {
+      if (found.length > most) break;
+      for (let d = 0; d < 4; d++) {
+        const next = from + this.offsets[d];
+        const isHidden = (this.knownWalls[from] & (1 << d)) === 0 && !this.knownFromStart.has(next);
+        if (isHidden && !found.includes(next)) found.push(next);
+      }
+    }
+    return Math.min(found.length - 1, most);
+  }
+
   /** The cells to drive into from where the mouse last asked for lookouts, on the quickest way to one of them */
   cellsTo({ place }: Lookout): number[] {
     return this.lookoutDrives.cellsTo(place);
@@ -196,46 +290,42 @@ export class RaceMap {
     return this.knownDrives.cellsTo(this.knownDrives.target);
   }
 
-  /** A way of so many steps from the start to `cell` came to light. Pass on what it makes shorter. */
-  private findWayTo(cell: number, steps: number): void {
-    const { knownFromStart, notKnownOpen, offsets } = this;
-    if (steps >= knownFromStart[cell]) return;
-    const queue = [cell];
-    this.setKnownSteps(cell, steps);
-    for (const from of queue) {
-      for (let d = 0; d < 4; d++) {
-        const next = from + offsets[d];
-        if ((notKnownOpen[from] & (1 << d)) !== 0 || knownFromStart[next] <= knownFromStart[from] + 1) continue;
-        this.setKnownSteps(next, knownFromStart[from] + 1);
-        queue.push(next);
-      }
-    }
+  /** Steps from the end that the mouse rules out shorter routes from, along openings it knows of */
+  private get near(): Int32Array {
+    return (this.knownFromExit ?? this.knownFromStart).steps;
   }
 
-  private setKnownSteps(cell: number, steps: number): void {
-    if (this.knownFromStart[cell] === NO_KNOWN_WAY) {
-      this.unseenCells.push(cell);
-      this.exitArea.remove(cell);
+  /** Hopeful steps to the other end */
+  private get far(): Int32Array {
+    return (this.hopefulToStart ?? this.hopefulToExit).steps;
+  }
+
+  private pickEnd(): void {
+    const waysIn = [0, 1, 2, 3].filter((d) => (this.notKnownOpen[this.exit] & (1 << d)) === 0).length;
+    if (waysIn > 1) {
+      this.knownFromExit = null;
+      this.hopefulToStart = null;
+    } else {
+      this.knownFromExit ??= new KnownSteps(this.notKnownOpen, this.maze.width, this.exit);
+      this.hopefulToStart ??= new HopefulDistances(this.knownWalls, this.maze.width, this.start);
     }
-    this.knownFromStart[cell] = steps;
   }
 
   private whereExitCouldBe(): number[] {
-    this.keepUnseenCells((cell) => !this.hasSeenAllWalls(cell));
     return this.unseenCells.filter((cell) => this.hasUnseenSide(cell, (beyond) => this.exitArea.has(beyond)));
   }
 
+  /**
+   * Where a route could leave the known openings that is shorter than the best known one, or as long: that one may be
+   * quicker. Without a chance of a shorter one there are none, because only the check by time can tell then.
+   */
   private whereShorterCouldBe(): number[] {
-    const best = this.knownFromStart[this.exit];
-    const toExit = this.hopefulToExit.steps;
-    const fromStart = this.hopefulFromStart!.steps;
-    // A hopeful route can only get longer and the best one only shorter, so a cell that fails once is out for good.
-    this.keepUnseenCells((cell) =>
-      this.hasUnseenSide(cell, (beyond) => {
-        return Math.min(fromStart[cell] + toExit[beyond], fromStart[beyond] + toExit[cell]) + 1 < best;
-      }),
+    const { near, far } = this;
+    const best = this.stepsFromStart(this.exit);
+    if (this.hopefulToExit.steps[this.start] === best) return [];
+    return this.unseenCells.filter(
+      (cell) => near[cell] + far[cell] <= best && this.hasUnseenSide(cell, (beyond) => far[beyond] < far[cell]),
     );
-    return this.unseenCells;
   }
 
   /** The cells on the quickest hopeful drive where it crosses a wall nobody has seen, if it beats the best known one */
@@ -254,16 +344,16 @@ export class RaceMap {
     for (const to of hopefulDrives.cellsTo(hopefulDrives.target)) {
       const d = offsets.indexOf(to - from);
       if ((this.notKnownOpen[from] & (1 << d)) !== 0) {
-        for (const cell of [from, to]) if (this.knownFromStart[cell] !== NO_KNOWN_WAY) cells.add(cell);
+        for (const cell of [from, to]) if (this.knownFromStart.has(cell)) cells.add(cell);
       }
       from = to;
     }
     return [...cells];
   }
 
-  private keepUnseenCells(isKept: (cell: number) => boolean): void {
+  private dropSeenCells(): void {
     this.unseenCells = this.unseenCells.filter((cell) => {
-      if (isKept(cell)) return true;
+      if (!this.hasSeenAllWalls(cell)) return true;
       this.closeIfUsedUp(cell);
       return false;
     });
@@ -284,10 +374,14 @@ export class RaceMap {
   }
 
   private hasUnseenSide(cell: number, isWorthSeeing: (beyond: number) => boolean): boolean {
-    const unseen = this.notKnownOpen[cell] & ~this.knownWalls[cell];
     for (let d = 0; d < 4; d++) {
-      if ((unseen & (1 << d)) !== 0 && isWorthSeeing(cell + this.offsets[d])) return true;
+      if (this.isUnseen(cell, d) && isWorthSeeing(cell + this.offsets[d])) return true;
     }
     return false;
+  }
+
+  /** A side that is not known to be open and not known to be a wall */
+  private isUnseen(cell: number, d: number): boolean {
+    return (this.notKnownOpen[cell] & ~this.knownWalls[cell] & (1 << d)) !== 0;
   }
 }

@@ -205,7 +205,7 @@ describe('Choosing a contract', () => {
     );
 
   it('widens the window in mauze-ai-v2 and adds the map in mauze-ai-v3', () => {
-    const direction = { answerDim: 4, searchesFirst: false };
+    const direction = { answerDim: 4, scores: 'directions' };
     const narrow = { windowSize: 7, patchCells: 49, observationDim: 257, ...direction };
     const wide = { windowSize: 11, patchCells: 121, observationDim: 617, ...direction };
     expect(MAUZE_AI_V1).toEqual({ version: 'mauze-ai-v1', ...narrow, usesMap: false });
@@ -246,13 +246,13 @@ describe('Choosing a contract', () => {
     }
     expect(compileMauzeAiModel(build(MAUZE_AI_V1.observationDim)).contract).toBe(MAUZE_AI_V1);
     expect(() => compileMauzeAiModel(build(257, { contract: 'mauze-ai-v9' }))).toThrow(
-      /Unsupported model contract "mauze-ai-v9".*"mauze-ai-v1" or "mauze-ai-v2" or "mauze-ai-v3" or "mauze-ai-v4"/,
+      /Unsupported model contract "mauze-ai-v9".*"mauze-ai-v1" or "mauze-ai-v2" or "mauze-ai-v3" or "mauze-ai-v4" or "mauze-ai-v5"/,
     );
   });
 
   it('wants 22 numbers in, one score out and no convolution for mauze-ai-v4', () => {
     const { version } = MAUZE_AI_V4;
-    expect(MAUZE_AI_V4).toMatchObject({ observationDim: 22, answerDim: 1, windowSize: 1, searchesFirst: true });
+    expect(MAUZE_AI_V4).toMatchObject({ observationDim: 22, answerDim: 1, windowSize: 1, scores: 'opening' });
     expect(() => compileMauzeAiModel(build(257, { contract: version }, 1))).toThrow(
       /"fc1\.weight" expects 257 features.*mauze-ai-v4 provides 22.*would fit mauze-ai-v1/,
     );

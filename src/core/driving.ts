@@ -1,4 +1,6 @@
-import type { MoveLeg, SolveEvent } from './events';
+import { contractOf } from './ai/contract';
+import type { MoveLeg } from './events';
+import type { SolverRunOutput } from './solvers/registry';
 
 /*
  * How fast a mouse drives: simple rules in the spirit of a Micromouse contest, not a simulated robot. The speeds are the
@@ -46,6 +48,11 @@ export interface TimedRun extends DriveTimes {
  */
 export type CornerStyle = 'square' | 'diagonal';
 
+/** Only the mouse of a model that scores lookouts cuts corners. */
+function cornerStyleOf(recorded: Pick<SolverRunOutput, 'modelMeta'>): CornerStyle {
+  return contractOf(recorded)?.scores === 'lookout' ? 'diagonal' : 'square';
+}
+
 interface Step {
   from: number;
   to: number;
@@ -71,9 +78,10 @@ interface Stretch {
  * A\* and BFS jump between branches, so their search is no walk that could be timed. Only the way they found is.
  */
 export function timeRun(
-  { events, finalPath }: { events: readonly SolveEvent[]; finalPath: readonly number[] },
-  corners: CornerStyle = 'square',
+  recorded: Pick<SolverRunOutput, 'events' | 'finalPath' | 'modelMeta'>,
+  corners: CornerStyle = cornerStyleOf(recorded),
 ): TimedRun {
+  const { events, finalPath } = recorded;
   const timeSteps = corners === 'square' ? timeSquareSteps : timeDiagonalSteps;
   const eventSeconds = new Float64Array(events.length);
   const moveAt: number[] = [];

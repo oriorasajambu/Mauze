@@ -7,10 +7,13 @@
  *   npm run compare -- axion.safetensors try.safetensors --routes 3    # mazes with 3 routes to the exit
  *   npm run compare -- axion.safetensors final.safetensors --prefix compare
  *
- * Models that explore first and then run (`mauze-ai-v4`) are compared by the steps of their search, and only with each
- * other. The name `flood-fill` stands for the mouse without a model that they have to beat:
+ * Models that explore first and then run are compared by their search, and only with each other. That goes by steps for
+ * `mauze-ai-v4`, and by seconds as soon as one of them is a `mauze-ai-v5` model. All of them cut corners then, so that
+ * only what they see and where they go make a difference. The names `flood-fill` and `close-first` stand for the mice
+ * without a model that they have to beat:
  *
  *   npm run compare -- flood-fill dexis.safetensors --routes 2
+ *   npm run compare -- close-first dexis.safetensors echelon.safetensors --routes 5
  *
  * The `compare-` mazes are for the final decision only. Tuning on them would make them useless for it.
  */
@@ -27,6 +30,7 @@ import {
   bootstrapInterval,
   loadModel,
   mean,
+  racesTheClock,
   routeCount,
 } from './comparison';
 import { buildSeededRoutes } from './seededMaze';
@@ -59,7 +63,9 @@ function wholeNumber(name: string, value: string): number {
 if (files.length === 0) throw new Error('Name at least one .safetensors file. The first is the baseline.');
 const models = await Promise.all(files.map(loadModel));
 const sampleMaze = buildSeededRoutes('sample', MAZE_SIZE_PRESETS.small, 1);
-const searchers = models.filter((model) => model.solve(sampleMaze).metrics.legSteps);
+const samples = models.map((model) => model.solve(sampleMaze));
+const searchers = samples.filter(({ metrics }) => metrics.legSteps);
+const isBySeconds = samples.some(racesTheClock);
 if (searchers.length > 0 && searchers.length < models.length) {
   throw new Error('Mice that search first and then run can only be compared with each other.');
 }
@@ -134,7 +140,16 @@ const signed = (value: number) => `${value > 0 ? '+' : ''}${points(value)}`;
 const averageDifference = files.map(() => 0);
 
 const COLUMNS = searchers.length
-  ? ['Model', 'Solved', 'Shortest fast run', 'Explored', 'Walked back', 'Both', 'Change (95% interval)', 'Solve time']
+  ? [
+      'Model',
+      'Solved',
+      isBySeconds ? 'Best fast run' : 'Shortest fast run',
+      isBySeconds ? 'Explored (s)' : 'Explored',
+      'Walked back',
+      'Both',
+      'Change (95% interval)',
+      'Solve time',
+    ]
   : [
       'Model',
       'Solved',
@@ -150,17 +165,19 @@ const whole = (value: number) => Math.round(value).toLocaleString('en-US');
 /** The rows for mice that search first and then run */
 function searchRows(played: MazeOutcome[][], times: number[]) {
   const searches = played.map((runs) => runs.map(({ search }) => search!));
-  const searchSteps = searches.map((runs) => runs.map(({ explored, walkedBack }) => explored + walkedBack));
+  const legs = searches.map((runs) => runs.map(({ seconds, steps }) => (isBySeconds ? seconds : steps)));
+  const both = legs.map((runs) => runs.map(({ explored, walkedBack }) => explored + walkedBack));
+  const shown = (value: number) => (isBySeconds ? value.toFixed(1) : whole(value));
   return searches.map((runs, m) => {
-    const change = bootstrapChange(searchSteps[m], searchSteps[0]);
+    const change = bootstrapChange(both[m], both[0]);
     averageDifference[m] += change.mean / presets.length;
     return [
       labels[m],
       `${played[m].filter((run) => run.reason === 'solved').length} / ${runs.length}`,
-      runs.filter(({ isShortest }) => isShortest).length,
-      whole(mean(runs.map(({ explored }) => explored))),
-      whole(mean(runs.map(({ walkedBack }) => walkedBack))),
-      whole(mean(searchSteps[m])),
+      runs.filter(({ isBest }) => isBest).length,
+      shown(mean(legs[m].map(({ explored }) => explored))),
+      shown(mean(legs[m].map(({ walkedBack }) => walkedBack))),
+      shown(mean(both[m])),
       m === 0 ? 'baseline' : `${signed(change.mean)}% (${signed(change.low)}% to ${signed(change.high)}%)`,
       `${times[m].toFixed(1)} ms`,
     ];
@@ -202,6 +219,6 @@ for (const { key: size, label, width, height } of presets) {
   );
 }
 labels.slice(1).forEach((label, i) => {
-  const unit = searchers.length ? '% search steps' : ' points';
+  const unit = searchers.length ? `% search ${isBySeconds ? 'seconds' : 'steps'}` : ' points';
   console.log(`${label}: ${signed(averageDifference[i + 1])}${unit} on average over the four sizes.`);
 });

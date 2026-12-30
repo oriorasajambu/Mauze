@@ -9,7 +9,7 @@ process.on('message', (job: CompareJob) => {
   const outcomes: CompareResult['outcomes'] = models.map(() => []);
   for (let i = job.from; i < job.to; i++) {
     const input = buildSeededRoutes(`${job.prefix}-${job.size}-${i}`, MAZE_SIZE_PRESETS[job.size], job.routes);
-    models.forEach((model, m) => outcomes[m].push(toOutcome(model.solve(input))));
+    models.forEach((model, m) => outcomes[m].push(toOutcome(model.solve(input), input)));
   }
   process.send!({ job, outcomes } satisfies CompareResult);
 });

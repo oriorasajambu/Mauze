@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { FLOOD_FILL, bootstrapChange, bootstrapInterval, loadModel, toOutcome } from '../scripts/comparison';
-import { buildSeededMaze } from '../scripts/seededMaze';
+import {
+  CLOSE_FIRST,
+  FLOOD_FILL,
+  bootstrapChange,
+  bootstrapInterval,
+  loadModel,
+  racesTheClock,
+  toOutcome,
+} from '../scripts/comparison';
+import { buildSeededMaze, buildSeededRoutes } from '../scripts/seededMaze';
 import { compileMauzeAiModel } from '../src/core/ai/inference';
 import { parseSafetensors } from '../src/core/ai/safetensors';
 import { buildSampleSafetensorsBytes } from '../src/core/ai/sampleModel';
+import { NEW_CELL_SECONDS, timeRun } from '../src/core/driving';
 import { MAZE_SIZE_PRESETS } from '../src/core/maze';
 import { createSafetensorsSolverPlugin } from '../src/core/solvers/safetensorsSolver';
 
@@ -35,18 +44,31 @@ describe('Model comparison', () => {
     const input = buildSeededMaze('compare-search', MAZE_SIZE_PRESETS.small);
     const run = (await loadModel(FLOOD_FILL)).solve(input);
     const { explore, return: walkedBack } = run.metrics.legSteps!;
-    expect(toOutcome(run)).toMatchObject({
-      reason: 'solved',
-      steps: explore + walkedBack + input.shortestPathLength,
-      search: { explored: explore, walkedBack, isShortest: true },
-    });
+    const { search, ...rest } = toOutcome(run, input);
+    expect(rest).toMatchObject({ reason: 'solved', steps: explore + walkedBack + input.shortestPathLength });
+    expect(search).toMatchObject({ steps: { explored: explore, walkedBack }, isBest: true });
+    // It stops to look in every new cell, and drives on from there.
+    const newCells = run.events.filter((event) => event.type === 'move' && event.leg === 'explore' && !event.backtrack);
+    expect(search!.seconds.explored).toBeGreaterThan(newCells.length * NEW_CELL_SECONDS);
+    expect(search!.seconds.explored).toBeLessThan(timeRun(run).search!);
+  });
+
+  it('takes the seconds of a mouse that races the clock from its own walk', async () => {
+    const input = buildSeededRoutes('race-longer-327', MAZE_SIZE_PRESETS.small, 5);
+    const run = (await loadModel(CLOSE_FIRST)).solve(input);
+    expect(racesTheClock(run)).toBe(true);
+    const { search } = toOutcome(run, input);
+    expect(search!.seconds.explored + search!.seconds.walkedBack).toBeCloseTo(timeRun(run, 'diagonal').search!, 9);
+    // The quickest run is a longer route here.
+    expect(run.metrics.legSteps!.run).toBeGreaterThan(input.shortestPathLength);
+    expect(search!.isBest).toBe(true);
   });
 
   it('counts a maze that was not solved as a ratio of 0', () => {
     const model = compileMauzeAiModel(parseSafetensors(buildSampleSafetensorsBytes(), 'demo.safetensors'));
     const input = buildSeededMaze('compare-test', MAZE_SIZE_PRESETS.small);
     const play = (maxStepsCap?: number) =>
-      toOutcome(createSafetensorsSolverPlugin(model, { solverId: 'demo', maxStepsCap }).solve(input));
+      toOutcome(createSafetensorsSolverPlugin(model, { solverId: 'demo', maxStepsCap }).solve(input), input);
 
     const solved = play();
     expect(solved.reason).toBe('solved');

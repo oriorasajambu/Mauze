@@ -133,11 +133,25 @@ npm run compare -- flood-fill training/runs/try.safetensors --prefix validation-
 `flood-fill` stands for the same mouse without a network, the one to beat. The comparison counts the steps for exploring
 and walking back, because the fast run is always the shortest route.
 
+### Train a mouse that races the clock
+
+`mauze-ai-v5` has its own training too (`race.py`), on mazes with 1 to 5 routes. It takes about 40 minutes on 4 cores:
+
+```bash
+npm run mazes -- --prefix train-race --size small --count 4000 --routes 5      # and medium 2400, big 400
+npm run mazes -- --prefix validation-race --size small --count 400 --routes 5  # and medium 160, big 60, massive 12
+python training/race.py --name try                                             # writes training/runs/try.safetensors
+npm run compare -- close-first training/runs/try.safetensors --prefix validation-race --routes 3 --mazes 100
+```
+
+The rule to beat is `close-first`: drive to the lookout that is closest in time, with a slight lean towards the exit. The
+comparison counts seconds. A `mauze-ai-v4` model can take part, and then it drives by the same rules and cuts corners too.
+
 ### Ship a new model
 
 1. Take the next codename and write the model's file with it:
    `python training/trim.py <model> public/models/mauze-ai-<codename>.safetensors --codename <Codename>`. For
-   `mauze-ai-v4`, give `hunt.py` the `--codename` and copy the file of the round you picked.
+   `mauze-ai-v4` and `mauze-ai-v5`, give `hunt.py` or `race.py` the `--codename` and copy the file of the round you picked.
 2. Add the model at the end of `BUILT_IN_MODELS` in `src/core/solvers/builtInSolver.ts`, with a new solver id and a
    `description` of 3 to 4 lines on how it works, which the app shows behind the **?** in Solver Arena. Keep the older
    models and their files, because links and exported runs name them.
@@ -194,6 +208,11 @@ mouse hasn't seen. So `hunt.py` stops games at a choice, sends the mouse through
 finish the maze each time and counts the steps. The network learns to score the cheaper ones lower, on top of flood
 fill's own score. Then the better mouse plays the next round.
 
+**The mouse that races the clock learns by whole games.** Learning from single choices made it slower, because most of what a
+choice costs is luck. So `race.py` changes the weights a little in 14 ways, plays the same two thousand mazes with each, and
+moves towards the ones that searched quickest, over and over (`evolve.py`). That only works with few weights, so this network
+is a single layer.
+
 **No favourite direction.** The weights are tied so that turning or mirroring a maze turns or mirrors
 the choice (`network.py`). The exported file is still a plain MLP.
 
@@ -213,5 +232,9 @@ come from mazes the model never saw.
 | `trim.py` | Removes features that never switch on |
 | `hunt_env.py` | Python copy of the mouse that explores first, and of what its model sees |
 | `hunt.py` | The training loop for that mouse |
+| `race_env.py` | Python copy of the mouse that races the clock, of its clock, and of what its model sees |
+| `race.py` | The training loop for that mouse |
+| `evolve.py` | The search for good weights by trying, for that training |
+| `scorer.py` | The network that `hunt.py` trains, its loss, and the files of both |
 | `test_*.py`, `fixtures/` | Proof that the Python copy matches the app |
 | `NOTES.md` | Settings, measurements and decisions on the way to Baryon, Cypher and Dexis |
