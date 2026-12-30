@@ -5,6 +5,9 @@ Working notes, so that anyone can pick the work up where it stopped. The finishe
 
 # Echelon
 
+**Outcome: Echelon passed the bar on average over the five route counts.** With 2 to 5 routes alone it is just under the
+10% asked for. It ships with the pull request that holds these notes, and only the owner merges.
+
 **Echelon races the clock.** It explores and then runs like Dexis, but it goes by seconds. It sees up to 7 cells ahead,
 straight on and along both diagonals, it drives diagonals, and it proves that its fast run is the quickest one.
 
@@ -31,6 +34,51 @@ straight on and along both diagonals, it drives diagonals, and it proves that it
   walls are seen already, so that no corner is left behind, was worth 3% by itself.
 - **A unit for each part of the search** (to the exit, and the proof from either end) gained nothing clear in 40
   generations: 0.3% on Small and nothing on Medium and Big.
+
+The model that ships is what `python training/race.py --name echelon --codename Echelon` writes, after 60 generations. An
+earlier run with other settings came out equally quick on mazes neither had seen.
+
+## The final comparison for Echelon
+
+Played once, on new `compare-echelon-` mazes, against Dexis and the close-first rule, which is the same mouse as Echelon
+without the training. All three drive by the same rules here and cut corners, so only what they see and where they go makes a
+difference. The seconds are for exploring plus driving back, with a 95% interval for the change. Solve times are means over 30
+mazes on a 4-core cloud machine.
+
+| | Routes | Search time: Dexis, close first, Echelon | Echelon against Dexis | Solve time: Dexis, Echelon |
+| --- | --- | --- | --- | --- |
+| Small, 1,000 | 1 | 63.6, 58.4, 55.7 s | −12.44% (−13.32% to −11.58%) | 3.9, 2.8 ms |
+| | 2 | 42.2, 39.8, 39.9 s | −5.56% (−6.85% to −4.22%) | 2.7, 2.2 ms |
+| | 3 | 41.4, 38.7, 39.3 s | −5.01% (−6.41% to −3.61%) | 2.9, 2.2 ms |
+| | 4 | 42.4, 39.6, 40.4 s | −4.66% (−6.07% to −3.23%) | 3.4, 2.3 ms |
+| | 5 | 42.4, 39.6, 40.5 s | −4.53% (−5.90% to −3.12%) | 3.0, 2.4 ms |
+| Medium, 1,000 | 1 | 240.4, 225.1, 201.9 s | −16.03% (−17.08% to −15.04%) | 19.9, 14.6 ms |
+| | 2 | 161.4, 151.1, 149.3 s | −7.50% (−8.92% to −6.04%) | 11.0, 9.3 ms |
+| | 3 | 162.4, 151.9, 152.1 s | −6.36% (−7.83% to −4.83%) | 11.1, 9.2 ms |
+| | 4 | 164.3, 153.3, 154.0 s | −6.25% (−7.68% to −4.76%) | 13.9, 11.0 ms |
+| | 5 | 165.8, 154.7, 155.5 s | −6.23% (−7.67% to −4.76%) | 14.6, 11.8 ms |
+| Big, 500 | 1 | 826.5, 786.5, 668.9 s | −19.07% (−20.55% to −17.55%) | 137.0, 111.6 ms |
+| | 2 | 546.2, 512.4, 482.7 s | −11.64% (−13.34% to −9.87%) | 84.9, 79.5 ms |
+| | 3 | 556.6, 519.5, 495.3 s | −11.01% (−12.71% to −9.22%) | 87.6, 81.4 ms |
+| | 4 | 568.0, 530.2, 509.6 s | −10.27% (−12.01% to −8.46%) | 89.2, 74.3 ms |
+| | 5 | 572.7, 533.6, 514.0 s | −10.25% (−12.02% to −8.36%) | 89.4, 74.1 ms |
+| Massive, 200 | 1 | 2,829.5, 2,794.1, 2,273.5 s | −19.65% (−22.05% to −17.30%) | 1,379.0, 999.9 ms |
+| | 2 | 1,861.5, 1,755.1, 1,593.9 s | −14.37% (−18.18% to −10.34%) | 717.0, 806.3 ms |
+| | 3 | 1,871.8, 1,795.1, 1,605.5 s | −14.23% (−18.32% to −10.00%) | 690.8, 871.1 ms |
+| | 4 | 1,927.4, 1,827.8, 1,649.7 s | −14.41% (−18.44% to −10.22%) | 724.0, 992.3 ms |
+| | 5 | 1,961.6, 1,847.2, 1,673.7 s | −14.68% (−18.50% to −10.66%) | 771.2, 1,102.3 ms |
+
+| The bar | Echelon | |
+| --- | --- | --- |
+| Solves every maze, and every fast run is the quickest | all 13,500 | passes |
+| At least 10% less search time than Dexis, averaged over the four sizes | 16.8% with 1 route, 9.8% with 2, 9.2% with 3, and 8.9% with 4 and 5: 10.7% over all | passes on average |
+| The interval shows less search time at every size | yes, with every route count | passes |
+| Quicker than the close-first rule | 10.7% against 6.0%, but up to 2.3% slower on Small and 0.5% on Medium with several routes | passes on average |
+| Massive in 3 seconds or less on average | 1.0 s over the route counts | passes |
+| File under 100 KB | 324 bytes | passes |
+
+**The training helps most where a maze is large.** On Small and Medium with several routes the exit is found early, and little
+is left to choose well.
 
 # Dexis
 

@@ -23,6 +23,9 @@ Dexis explores first and then runs, so its ratio can't be set against theirs. It
 and the network only makes the search before it shorter. On the 8,100
 `compare-dexis-` mazes that search was 16.7%, 11.1% and 9.5% shorter than plain flood fill's with 1, 2 and 3 routes.
 A Massive maze takes about 1.2 seconds to solve on average, and about 1.9 with one route.
+
+Echelon goes by time, and its fast run is always the quickest one. On the 13,500 `compare-echelon-` mazes it searched 10.7%
+less time than Dexis on average: 16.8% with one route and 9 to 10% with 2 to 5. A Massive maze takes it about a second.
 [NOTES.md](NOTES.md) has the whole story of each.
 
 ## Codenames
@@ -175,6 +178,8 @@ python training/trim.py training/runs/d.safetensors public/models/mauze-ai-baryo
 ```bash
 npx vite-node scripts/writeCypherModel.ts public/models/mauze-ai-cypher.safetensors
 ```
+
+**Echelon comes from** `python training/race.py --name echelon --codename Echelon`, with nothing changed afterwards.
 
 **Dexis is round 13 of a `hunt.py` run**, picked on mazes of its own (`validation-pick`). A new run won't give the same
 weights, because that run started from two rounds of games played with earlier settings.
