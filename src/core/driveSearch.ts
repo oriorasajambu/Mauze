@@ -186,6 +186,7 @@ export class DriveSearch {
             at += offsets[side];
             const next = at * 4 + side;
             const arrival = before + straight[openings];
+            const back = 1 << (side ^ 2);
             side = first + ahead - side;
             const soonest = seconds[next];
             if (arrival > soonest) continue;
@@ -194,6 +195,8 @@ export class DriveSearch {
             seconds[next] = arrival;
             cameFrom[next] = place;
             crossed[next] = first * 4 + ahead;
+            // Nothing starts from a place where this straight is the only way on.
+            if (marked[at] === 0 && (closed[at] | back | (1 << side)) === 15) continue;
             if (arrival < quickestSeconds) {
               if (quickest !== -1) this.moveUp(quickest, quickestSeconds, this.waiting++);
               quickest = next;
