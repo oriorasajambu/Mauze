@@ -66,9 +66,12 @@ starts, the page solves the maze itself.
   README and the contract window in `controls.ts` describe them too, and `training/mauze_env.py` copies their
   observation. `mauze-ai-v3` has the inputs of v2, and the app keeps a map for the mouse (`src/core/ai/mazeMap.ts`).
   Which contract does that is its `usesMap` property, never a check on the version text.
-- **`mauze-ai-v4` scores openings, not directions**, for the mouse that explores first (`searchesFirst`). Its 22 inputs are
+- **`mauze-ai-v4` scores openings, not directions**, for the mouse that explores first. Its 22 inputs are
   listed in `src/core/ai/openingFeatures.ts` and in the README, and `training/hunt_env.py` copies them and the whole
   mouse. Any change to what a value means needs a new contract version.
+- **`mauze-ai-v5` scores lookouts**, for the mouse that races the clock. Its 23 inputs are listed in
+  `src/core/ai/lookoutFeatures.ts` and in the README, and `training/race_env.py` copies them, the whole mouse and its clock.
+  The same goes for those. What a model scores is the `scores` property of its contract.
 - **The map rule never closes the last way to the exit, but with loops it can close the fastest.** `mazeMap.ts` says why.
   `tests/mazeMap.test.ts` checks it on mazes with 2 to 5 routes. Give any other kind of loop its own check there.
 - **The hunt mouse knows only the walls of cells it has been in.** `ExploreMap` reads a wall nowhere but in `enter`.
@@ -76,11 +79,12 @@ starts, the page solves the maze itself.
   steps, but never the shortest fast run.
 - **The race mouse knows only the walls it has seen**, from its own cell and up to 7 cells ahead, straight on and along both
   diagonals. `RaceMap` reads a wall nowhere but in `look`. `tests/race.test.ts` turns over the walls it never saw and expects
-  the same walk. It is not in the app yet. Choosing lookouts badly may cost time, but never the quickest fast run.
+  the same walk. No built-in model plays it yet. Choosing lookouts badly may cost time, but never the quickest fast run.
 - **`DriveSearch` and `timeRun(run, 'diagonal')` follow the same rules**, so the time a mouse plans with is the one it gets.
   Tests check both against a search written another way. Change them together.
 - **The Python engine copy must match the TypeScript one.** After changing the generator, exit picker, `Rng`,
-  observation or the hunt mouse, run `npm run fixtures` and `pytest training`, then retrain. After editing `mauze_env.py` or `hunt_env.py`, delete
+  observation, the hunt mouse or the race mouse, run `npm run fixtures` and `pytest training`, then retrain. After editing
+  `mauze_env.py`, `hunt_env.py` or `race_env.py`, delete
   `training/__pycache__` first: Numba does not notice changes to functions imported from another file.
 - **Mouse POV is only for the person watching.** The runner marks what each mouse has seen (`src/core/sight.ts`) from the
   recorded run, and the drawing hides the rest. No solver may read those marks, and share links and exports leave them out.

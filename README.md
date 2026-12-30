@@ -111,8 +111,8 @@ against A\* and BFS, and [how they are trained](training/README.md).
 
 A model sees what is near the mouse and scores the four directions. The app blocks moves into walls and
 sends the mouse the best-scoring way that is left. Three contracts work like that. They differ only in how far the
-mouse sees and in whether the app keeps a map for it. The fourth, [`mauze-ai-v4`](#explore-first-then-run), plays another
-game.
+mouse sees and in whether the app keeps a map for it. The other two, [`mauze-ai-v4`](#explore-first-then-run) and
+[`mauze-ai-v5`](#explore-first-by-the-clock), play another game.
 
 | Contract | Window | Input values | Map |
 | --- | --- | --- | --- |
@@ -171,11 +171,48 @@ opening. Steps are divided by width + height unless a logarithm is named.
 | `20` | `ln(side of the maze / 15) / 2`, with `sqrt(width × height)` as the side |
 | `21` | `ln(steps that 0 + 1 is longer than for the best opening + 1) / 5` |
 
+### Explore first, by the clock
+
+`mauze-ai-v5` is the same idea for a mouse that goes by time. The mouse also sees **ahead**: up to 7 cells straight on and
+along both diagonals, each until the first wall in the way. It turns in the openings between cells and not in the middle
+of a cell, so it drives a staircase of cells as **one diagonal straight**. It explores until it has proven which run is the
+**quickest**, goes back to the start and makes that run. That is nearly always the shortest route, but not always.
+
+The model picks where to look next. A "lookout" is a cell the mouse knows a way to, with a side it hasn't seen that still
+matters. At each choice the model gets **23 numbers** for one lookout at a time, for up to 16 of them, those the mouse can
+be at soonest. It answers with **one score**, and the mouse drives to the lowest. As soon as it sees something new on the way,
+it chooses again.
+
+The time of a drive is given in steps of 0.38 seconds. "Steps to the exit" counts every wall the mouse hasn't seen as open.
+Steps are divided by width + height unless a logarithm or a share is named.
+
+| Index | Meaning |
+| --- | --- |
+| `0` | The drive to the lookout |
+| `1` | Steps from the lookout to the exit |
+| `2` | Steps from the start to the lookout, by the shortest way the mouse knows |
+| `3` | How much longer `0` + `1` is than for the best lookout |
+| `4`, `5` | How much longer `0` is than for the nearest lookout, and `1` than for the one closest to the exit |
+| `6`, `7` | `ln(seconds to the lookout + 0.05) / 3` and `ln(steps to the exit + 1) / 5` |
+| `8` | Rows plus columns to the exit |
+| `9` | `ln(steps that 0 + 1 is longer than for the best lookout + 1) / 5` |
+| `10`, `11` | Sides the mouse hasn't seen, and those of them with a cell behind that it knows no way to, each out of 3 |
+| `12` | 1 if a cell behind an unseen side is nearer to the exit than the lookout |
+| `13` | Share of cells with all walls seen among those at most 3 rows and 3 columns away |
+| `14` | Cells without a known way that are joined to the unseen sides, counted up to 24, out of 24 |
+| `15`, `16` | Other lookouts at most 3 rows plus columns away, out of 5, and the distance to the nearest one, up to 10, out of 10 |
+| `17` | 1 once the mouse knows a way to the exit |
+| `18` | How much shorter than the best known route one through an unseen side could be, or 0 before `17` is 1 |
+| `19` | Share of the maze that the exit could still be reached through, or 0 once `17` is 1 |
+| `20` | `ln(number of cells worth a look) / 5`, counting also those past the 16 |
+| `21` | `ln(side of the maze / 15) / 2`, with `sqrt(width × height)` as the side |
+| `22` | 1 if the lookout is less than 0.38 seconds away |
+
 ### The file
 
 - Linear layers, with optional Conv2d layers before them that read the window. After those, the first
-  Linear layer takes the flattened result, with or without the first 12 inputs in front. `mauze-ai-v4` has no window, so
-  it takes Linear layers only.
+  Linear layer takes the flattened result, with or without the first 12 inputs in front. `mauze-ai-v4` and `mauze-ai-v5` have no window, so
+  they take Linear layers only.
 - Weights named `<layer>.weight` and `<layer>.bias`, as in PyTorch.
 - `F32`, `F16`, `BF16` or `I8` weights.
 - Optional metadata: `contract` (`mauze-ai-v1` if left out) and `activation` (`relu`, `gelu`, `tanh`, `silu`
@@ -183,7 +220,8 @@ opening. Steps are divided by width + height unless a logarithm is named.
 
 A file that does not fit gets an error that says which tensor is wrong and for which contract. A run stops if
 the mouse keeps circling without finding anything new, or after four steps per cell (at least 300, at most
-25,000). A `mauze-ai-v4` run needs no such limit, because every trip ends in a cell the mouse has never been in.
+25,000). `mauze-ai-v4` and `mauze-ai-v5` runs need no such limit, because every trip ends with a wall the mouse had never
+seen.
 
 The **AI Contract** button in the app has a PyTorch export example and a demo model to download.
 

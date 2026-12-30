@@ -1,4 +1,4 @@
-import { MAUZE_AI_V1, MAUZE_AI_V2, MAUZE_AI_V3, MAUZE_AI_V4, MODEL_CONTRACTS, WINDOW_CONTRACTS } from '../core/ai/contract';
+import { MAUZE_AI_V1, MAUZE_AI_V2, MAUZE_AI_V3, MAUZE_AI_V4, MAUZE_AI_V5, MODEL_CONTRACTS, WINDOW_CONTRACTS } from '../core/ai/contract';
 import type { AiModelMetadata } from '../core/ai/inference';
 import type { MoveLeg } from '../core/events';
 import type { MazeGeneratorPlugin } from '../core/generators/registry';
@@ -651,6 +651,11 @@ export class Controls {
               the cell it stands in. It explores until the shortest route is proven, walks back to the start and runs that
               route. The model picks where to explore next: it gets ${MAUZE_AI_V4.observationDim} numbers about one unexplored opening at a time
               and answers with one score, and the mouse walks to the lowest. The README lists the ${MAUZE_AI_V4.observationDim} numbers.
+            </p>
+            <p class="text-slate-300">
+              <code class="font-mono text-violet-300">${MAUZE_AI_V5.version}</code> is that game by the clock. The mouse sees ahead,
+              straight on and along both diagonals, and cuts corners. The model gets ${MAUZE_AI_V5.observationDim} numbers about one place to look
+              from at a time, and the mouse drives to the lowest score. The README lists those numbers too.
             </p>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
