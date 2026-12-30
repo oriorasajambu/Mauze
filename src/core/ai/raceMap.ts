@@ -1,10 +1,9 @@
 import { DriveSearch, type MousePlace } from '../driveSearch';
+import { lookAhead } from '../frontSensor';
 import { DIRECTIONS, type MazeGrid, hasWallByIndex, neighborIndex, toCoords } from '../maze';
 import { ExitArea } from './exitArea';
 import { HopefulDistances } from './hopefulDistances';
 
-/** How far the mouse sees: so many cells straight on, and so many rows and columns along each diagonal */
-export const SIGHT_CELLS = 7;
 /** The mouse chooses from the lookouts it can be at soonest. More would hardly change its choice, but take longer. */
 export const MOST_LOOKOUTS = 16;
 
@@ -35,13 +34,6 @@ const NO_KNOWN_WAY = 0x3fffffff;
 const NEARBY_RADIUS = 3;
 /** Two drives that differ by less take the same time. Only the order of their sums is different. */
 const SAME_TIME = 1e-9;
-
-/** The sides to look through for each side the mouse faces, in turn: straight on, and along the corners to both sides */
-const LINES_OF_SIGHT = [0, 1, 2, 3].map((ahead) => [
-  { first: ahead, second: ahead, walls: SIGHT_CELLS + 1 },
-  { first: (ahead + 1) % 4, second: ahead, walls: 2 * SIGHT_CELLS },
-  { first: (ahead + 3) % 4, second: ahead, walls: 2 * SIGHT_CELLS },
-]);
 
 /**
  * What a mouse knows that sees the walls of the cell it comes into, and those ahead: straight on and along both
@@ -142,10 +134,9 @@ export class RaceMap {
   }
 
   /** The mouse comes into `cell` and looks. Returns whether it saw anything new. */
-  look({ cell, side }: MousePlace): boolean {
+  look(mouse: MousePlace): boolean {
     const besideNewWalls: number[] = [];
     let sawOpening = false;
-    /** Returns whether the mouse can see on through that side of `from`. */
     const see = (from: number, d: number): boolean => {
       const isWall = hasWallByIndex(this.maze, from, DIRECTIONS[d]);
       const beyond = from + this.offsets[d];
@@ -167,17 +158,7 @@ export class RaceMap {
       return !isWall;
     };
 
-    for (let d = 0; d < 4; d++) see(cell, d);
-    if (side !== null) {
-      for (const { first, second, walls } of LINES_OF_SIGHT[side]) {
-        let at = cell;
-        for (let i = 0; i < walls; i++) {
-          const d = i % 2 === 0 ? first : second;
-          if (!see(at, d)) break;
-          at += this.offsets[d];
-        }
-      }
-    }
+    lookAhead(this.maze.width, mouse, see);
 
     if (besideNewWalls.length > 0) {
       this.hopefulToExit.update(besideNewWalls);

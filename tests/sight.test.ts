@@ -45,7 +45,7 @@ function seenBy(runner: Runner): number[][] {
 }
 
 function cellsIn(marks: Uint8Array): number[] {
-  return [...marks.keys()].filter((cell) => marks[cell] === 1);
+  return [...marks.keys()].filter((cell) => marks[cell] !== 0);
 }
 
 function viewFrom(maze: MazeGrid, cell: number, viewSize: number): number[] {

@@ -1,7 +1,8 @@
-import { type DriveTimes, type TimedRun, timeRun } from '../core/driving';
+import { type CornerStyle, type DriveTimes, type TimedRun, cornerStyleOf, timeRun } from '../core/driving';
 import type { CarveEvent, MoveChoice, MoveLeg, SolveEvent } from '../core/events';
 import {
   ALL_WALLS,
+  DIRECTIONS,
   type DirectionBit,
   E,
   type MazeGrid,
@@ -12,7 +13,7 @@ import {
   getAccessibleNeighbors,
   reconstructPath,
 } from '../core/maze';
-import { markView, viewSizeOf } from '../core/sight';
+import { markView, markViewAhead, seesAhead, viewSizeOf } from '../core/sight';
 import type { SolverMetrics, SolverRunOutput } from '../core/solvers/registry';
 
 export type RunnerPhase = 'carving' | 'ready' | 'solving' | 'finished';
@@ -50,7 +51,10 @@ export interface MouseTrackState {
   frontier: Uint8Array;
   /** Cells across the square the mouse sees around itself */
   readonly viewSize: number;
-  /** 1 for every cell the mouse has seen so far. Only for drawing: a solver never gets it. */
+  /** Whether it also sees along straights and diagonals while it explores */
+  readonly seesAhead: boolean;
+  readonly corners: CornerStyle;
+  /** For every cell, the bits of the sides the mouse has seen so far. 0 for a cell it has not seen at all. Only for drawing: a solver never gets it. */
   readonly seen: Uint8Array;
   parents: Int32Array;
   /** What a mouse that searches first is doing now. Null for every other mouse. */
@@ -425,6 +429,8 @@ export class Runner {
       explored: new Uint8Array(total),
       frontier: new Uint8Array(total),
       viewSize: viewSizeOf(output),
+      seesAhead: seesAhead(output),
+      corners: cornerStyleOf(output),
       seen: new Uint8Array(total),
       parents,
       leg: output.metrics.legSteps ? 'explore' : null,
@@ -464,8 +470,16 @@ export class Runner {
   }
 
   /** Mark what the mouse sees from where it is now. */
-  private lookAround({ seen, currentCell, viewSize }: MouseTrackState): void {
-    markView(seen, this.session.finalMaze, currentCell, viewSize);
+  private lookAround({ seen, cursor, currentCell, viewSize, seesAhead, leg, facing }: MouseTrackState): void {
+    if (seesAhead) {
+      const isExploring = leg === 'explore' && cursor > 1; // The first event only puts it on the start.
+      markViewAhead(seen, this.session.finalMaze, {
+        cell: currentCell,
+        side: isExploring ? DIRECTIONS.indexOf(facing) : null,
+      });
+    } else {
+      markView(seen, this.session.finalMaze, currentCell, viewSize);
+    }
   }
 
   private resetTrackInPlace(track: MouseTrackState): void {

@@ -1,4 +1,16 @@
-import { type DirectionBit, E, type MazeGrid, N, S, W } from '../core/maze';
+import { lookAhead } from '../core/frontSensor';
+import {
+  DIRECTIONS,
+  type DirectionBit,
+  E,
+  type MazeGrid,
+  N,
+  S,
+  W,
+  dirDx,
+  dirDy,
+  hasWallByIndex,
+} from '../core/maze';
 import { ROUTE_LOOKS, type RouteCount } from '../core/routes';
 import type { Camera } from '../engine/camera';
 import type { MouseTrackState, RunnerSnapshot } from '../engine/runner';
@@ -89,6 +101,49 @@ function directionToAngle(dir: DirectionBit): number {
   }
 }
 
+/** In cells from the top left corner of the maze */
+interface Point {
+  x: number;
+  y: number;
+}
+
+function middleOf(cell: number, width: number): Point {
+  const x = cell % width;
+  return { x: x + 0.5, y: (cell - x) / width + 0.5 };
+}
+
+function halfway(a: Point, b: Point): Point {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
+/**
+ * Where to draw a mouse, and which way it looks. One that cuts corners is in the opening it just drove into, and looks
+ * along the corner if it drove along one. Only at the start and at the end is it in the middle of a cell.
+ */
+function poseOf(mouse: MouseTrackState, width: number): Point & { angle: number } {
+  const { corners, completed, prevCell, currentCell, facing, events, cursor } = mouse;
+  const middle = middleOf(currentCell, width);
+  const angle = directionToAngle(facing);
+  if (corners !== 'diagonal' || completed || prevCell === currentCell) return { ...middle, angle };
+
+  const place = halfway(middleOf(prevCell, width), middle);
+  const [before, last] = [events[cursor - 2], events[cursor - 1]];
+  if (before?.type !== 'move' || last?.type !== 'move') return { ...place, angle };
+  if (last.leg === 'run' && before.leg !== 'run') return { ...place, angle }; // The fast run starts afresh.
+  const a = middleOf(before.from, width);
+  const b = middleOf(last.to, width);
+  const isCorner = a.x !== b.x && a.y !== b.y;
+  return { ...place, angle: isCorner ? Math.atan2(b.y - a.y, b.x - a.x) : angle };
+}
+
+/** The points where a mouse's trail turns: the middles of the cells, or the openings between them if it cuts corners */
+function trailOf(mouse: MouseTrackState, width: number): Point[] {
+  const middles = mouse.activeTrail.map((cell) => middleOf(cell, width));
+  if (mouse.corners !== 'diagonal') return middles;
+  const openings = middles.slice(1).map((middle, i) => halfway(middles[i], middle));
+  return [middles[0], ...openings, poseOf(mouse, width)];
+}
+
 /**
  * Animated top-layer Canvas 2D renderer for exploration cells, frontiers,
  * split translucent trails for up to 2 mice, Start/Exit beacons, and vector mouse sprites.
@@ -162,11 +217,11 @@ export class OverlayLayer {
     this.drawRoutes(ctx, width, cellSize, camera.getState().zoom, hasRunBegun, watched?.seen ?? null);
 
     // 6. Split translucent trails
-    mice.forEach(({ slot, cursor, activeTrail }, i) => {
-      if (cursor === 0) return;
+    mice.forEach((mouse, i) => {
+      if (mouse.cursor === 0) return;
       const laneOffset = isDual ? cellSize * (i === 0 ? -0.135 : 0.135) : 0;
-      const { trailGlow, trailCore } = MOUSE_COLORS[slot];
-      this.drawTrail(ctx, width, cellSize, activeTrail, laneOffset, trailGlow, trailCore, isDual);
+      const { trailGlow, trailCore } = MOUSE_COLORS[mouse.slot];
+      this.drawTrail(ctx, width, cellSize, mouse, laneOffset, trailGlow, trailCore, isDual);
     });
 
     if (watched) this.drawViewFrame(ctx, snapshot.workingMaze, cellSize, camera.getState().zoom, watched);
@@ -177,11 +232,12 @@ export class OverlayLayer {
 
     // 8. Mouse Sprites (offset side-by-side if sharing the same cell)
     const sameCell = isDual && mice[0].currentCell === mice[1].currentCell;
-    mice.forEach(({ slot, currentCell, facing }, i) => {
+    mice.forEach((mouse, i) => {
       const offsetX = sameCell ? cellSize * (i === 0 ? -0.15 : 0.15) : 0;
       const offsetY = sameCell ? cellSize * (i === 0 ? -0.08 : 0.1) : 0;
       const scale = sameCell ? 0.78 : 0.92;
-      this.drawMouseAtCell(ctx, width, cellSize, currentCell, facing, MOUSE_COLORS[slot], offsetX, offsetY, scale);
+      const { x, y, angle } = poseOf(mouse, width);
+      this.drawMouse(ctx, x * cellSize + offsetX, y * cellSize + offsetY, angle, cellSize, MOUSE_COLORS[mouse.slot], scale);
     });
   }
 
@@ -238,15 +294,18 @@ export class OverlayLayer {
     }
   }
 
-  /** Outline the window of an AI mouse. A mouse that sees only its own cell needs none. */
+  /** Outline the window of an AI mouse, or draw how far it sees ahead. A mouse that sees only its own cell needs neither. */
   private drawViewFrame(
     ctx: CanvasRenderingContext2D,
-    { width, height }: MazeGrid,
+    maze: MazeGrid,
     cellSize: number,
     zoom: number,
-    { slot, currentCell, viewSize }: MouseTrackState,
+    watched: MouseTrackState,
   ): void {
+    const { slot, currentCell, viewSize, seesAhead } = watched;
+    if (seesAhead) this.drawLinesOfSight(ctx, maze, cellSize, zoom, watched);
     if (viewSize === 1) return;
+    const { width, height } = maze;
     const radius = (viewSize - 1) / 2;
     const x = currentCell % width;
     const y = (currentCell - x) / width;
@@ -259,6 +318,40 @@ export class OverlayLayer {
     ctx.lineWidth = Math.max(cellSize * 0.06, 1.5 / zoom); // Still visible with all of a Massive maze on screen
     ctx.lineJoin = 'round';
     ctx.strokeRect(left, top, right - left, bottom - top);
+  }
+
+  /** From where the mouse is to the first wall on each line, only while it explores */
+  private drawLinesOfSight(
+    ctx: CanvasRenderingContext2D,
+    maze: MazeGrid,
+    cellSize: number,
+    zoom: number,
+    mouse: MouseTrackState,
+  ): void {
+    const { slot, currentCell, prevCell, facing, leg } = mouse;
+    if (leg !== 'explore' || prevCell === currentCell) return;
+    const { width } = maze;
+    const start = poseOf(mouse, width);
+    const lines: Point[][] = [];
+    let ownSides = 4; // These come first.
+    lookAhead(width, { cell: currentCell, side: DIRECTIONS.indexOf(facing) }, (cell, side) => {
+      const { x, y } = middleOf(cell, width);
+      const end = { x: x + dirDx(DIRECTIONS[side]) / 2, y: y + dirDy(DIRECTIONS[side]) / 2 };
+      if (ownSides-- > 0) return false;
+      if (cell === currentCell) lines.push([start]);
+      lines[lines.length - 1].push(end);
+      return !hasWallByIndex(maze, cell, DIRECTIONS[side]);
+    });
+
+    ctx.strokeStyle = MOUSE_COLORS[slot].viewFrame;
+    ctx.lineWidth = Math.max(cellSize * 0.06, 1.5 / zoom);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const line of lines) {
+      line.forEach(({ x, y }, i) => ctx[i === 0 ? 'moveTo' : 'lineTo'](x * cellSize, y * cellSize));
+    }
+    ctx.stroke();
   }
 
   /** A stretch that several routes share gets dashes of each color in turn. */
@@ -282,9 +375,13 @@ export class OverlayLayer {
 
       let from = 0;
       for (let to = 0; to <= cells.length; to++) {
-        if (to < cells.length && (!seen || seen[cells[to]] === 1)) continue;
+        if (to < cells.length && (!seen || seen[cells[to]] !== 0)) continue;
         if (to - from > 1) {
-          this.tracePath(ctx, width, cellSize, cells.slice(from, to));
+          this.tracePath(
+            ctx,
+            cellSize,
+            cells.slice(from, to).map((cell) => middleOf(cell, width)),
+          );
           colors.forEach((color, turn) => {
             ctx.setLineDash(isShared ? [dash, dash * (colors.length - 1)] : []);
             ctx.lineDashOffset = (firstStep + from) * cellSize - turn * dash;
@@ -302,17 +399,17 @@ export class OverlayLayer {
     ctx: CanvasRenderingContext2D,
     width: number,
     cellSize: number,
-    path: readonly number[],
+    mouse: MouseTrackState,
     laneOffset: number,
     glowColor: string,
     coreColor: string,
     isDual: boolean,
   ): void {
-    if (path.length < 2) return;
+    if (mouse.activeTrail.length < 2) return;
 
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    this.tracePath(ctx, width, cellSize, path, laneOffset);
+    this.tracePath(ctx, cellSize, trailOf(mouse, width), laneOffset);
 
     // Translucent outer halo
     ctx.strokeStyle = glowColor;
@@ -331,14 +428,11 @@ export class OverlayLayer {
     ctx.stroke();
   }
 
-  /** Begin a line through the middle of every cell on `path`, or `offset` right of and below it. */
-  private tracePath(ctx: CanvasRenderingContext2D, width: number, cellSize: number, path: readonly number[], offset = 0): void {
-    const half = cellSize * 0.5 + offset;
+  /** Begin a line through `points`, or `offset` right of and below it. */
+  private tracePath(ctx: CanvasRenderingContext2D, cellSize: number, points: readonly Point[], offset = 0): void {
     ctx.beginPath();
-    path.forEach((cell, i) => {
-      const x = cell % width;
-      const y = (cell - x) / width;
-      ctx[i === 0 ? 'moveTo' : 'lineTo'](x * cellSize + half, y * cellSize + half);
+    points.forEach(({ x, y }, i) => {
+      ctx[i === 0 ? 'moveTo' : 'lineTo'](x * cellSize + offset, y * cellSize + offset);
     });
   }
 
@@ -428,12 +522,12 @@ export class OverlayLayer {
     ctx.restore();
   }
 
-  private drawMouseAtCell(
+  private drawMouse(
     ctx: CanvasRenderingContext2D,
-    width: number,
+    x: number,
+    y: number,
+    angle: number,
     cellSize: number,
-    cellIndex: number,
-    facing: DirectionBit,
     palette: {
       coat: string;
       ear: string;
@@ -441,19 +535,13 @@ export class OverlayLayer {
       outline: string;
       tail: string;
     },
-    offsetX: number,
-    offsetY: number,
     scaleFactor: number,
   ): void {
-    const x = cellIndex % width;
-    const y = (cellIndex - x) / width;
-    const cx = (x + 0.5) * cellSize + offsetX;
-    const cy = (y + 0.5) * cellSize + offsetY;
     const radius = cellSize * 0.27 * scaleFactor;
 
     ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(directionToAngle(facing));
+    ctx.translate(x, y);
+    ctx.rotate(angle);
 
     // Tail (curves out behind the mouse along -X)
     ctx.strokeStyle = palette.tail;

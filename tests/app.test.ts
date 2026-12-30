@@ -412,7 +412,7 @@ describe('Mouse POV in the app', () => {
       const seen = showOnly.mock.lastCall![1];
       const watched = render.mock.lastCall![9];
       expect(watched?.seen ?? null).toBe(seen);
-      return watched && { slot: watched.slot, seenCells: seen!.reduce((sum, mark) => sum + mark, 0) };
+      return watched && { slot: watched.slot, seenCells: seen!.filter((sides) => sides !== 0).length };
     };
   }
 

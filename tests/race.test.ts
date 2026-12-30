@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildSeededRoutes } from '../scripts/seededMaze';
 import { type LookoutChooser, chooseCloseFirst } from '../src/core/ai/lookoutChoice';
-import { type Lookout, MOST_LOOKOUTS, RaceMap, SIGHT_CELLS } from '../src/core/ai/raceMap';
+import { type Lookout, MOST_LOOKOUTS, RaceMap } from '../src/core/ai/raceMap';
 import { DriveSearch, type MousePlace } from '../src/core/driveSearch';
 import { timeRun } from '../src/core/driving';
 import type { SolveEvent } from '../src/core/events';
+import { SIGHT_CELLS } from '../src/core/frontSensor';
 import {
   DIRECTIONS,
   E,

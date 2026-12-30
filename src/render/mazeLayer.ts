@@ -1,4 +1,4 @@
-import { E, type MazeGrid, N, S, W, isCellCarved } from '../core/maze';
+import { ALL_WALLS, E, type MazeGrid, N, S, W, isCellCarved } from '../core/maze';
 import type { Camera } from '../engine/camera';
 
 export function getCellWorldSize(width: number, height: number): number {
@@ -27,8 +27,8 @@ export class MazeLayer {
   private margin = 4;
   private mazeWidth = 0;
   private mazeHeight = 0;
-  /** 1 for every cell in the picture, or null when the whole maze is */
-  private shownCells: Uint8Array | null = null;
+  /** For every cell the wall bits of the sides in the picture, or null when the whole maze is */
+  private shownSides: Uint8Array | null = null;
 
   constructor() {
     this.offscreen = document.createElement('canvas');
@@ -70,37 +70,39 @@ export class MazeLayer {
     this.margin = margin;
     this.mazeWidth = width;
     this.mazeHeight = height;
-    this.shownCells = null;
+    this.shownSides = null;
 
     this.offCtx.setTransform(1, 0, 0, 1, 0, 0);
     this.paint(maze, Array.from(walls.keys()));
   }
 
   /**
-   * Show only the cells marked in `seen`, or the whole maze for null. Call it on every frame: it compares `seen`
-   * with the picture and paints only what is new, or everything again after a restart or for another mouse.
+   * Show only what is marked in `seen`, or the whole maze for null. `seen` has the wall bits of the sides that the mouse
+   * has seen of each cell. A side it has not seen of a cell it has gets no line. Call it on every frame: it compares
+   * `seen` with the picture and paints only what is new, or everything again after a restart or for another mouse.
    * Returns whether the picture changed.
    */
   showOnly(maze: MazeGrid, seen: Uint8Array | null): boolean {
     if (!seen) {
-      if (!this.shownCells) return false;
+      if (!this.shownSides) return false;
       this.renderFull(maze);
       return true;
     }
 
-    const shown = this.shownCells;
+    const shown = this.shownSides;
     const added: number[] = [];
     let mustHide = shown === null;
     for (let cell = 0; cell < seen.length; cell++) {
-      if (seen[cell] === (shown ? shown[cell] : 0)) continue;
-      if (seen[cell] === 1) added.push(cell);
-      else mustHide = true;
+      const before = shown ? shown[cell] : 0;
+      if (seen[cell] === before) continue;
+      added.push(cell);
+      if ((before & ~seen[cell]) !== 0) mustHide = true;
     }
     if (!mustHide && added.length === 0) return false;
 
-    this.shownCells = seen.slice();
+    this.shownSides = seen.slice();
     if (mustHide) {
-      this.paint(maze, Array.from(seen.keys()).filter((cell) => seen[cell] === 1));
+      this.paint(maze, Array.from(seen.keys()).filter((cell) => seen[cell] !== 0));
     } else {
       this.paintAdded(maze, added, seen);
     }
@@ -128,7 +130,7 @@ export class MazeLayer {
       );
     }
     ctx.clip();
-    this.paint(maze, Array.from(touching).filter((cell) => shown[cell] === 1));
+    this.paint(maze, Array.from(touching).filter((cell) => shown[cell] !== 0));
     ctx.restore();
   }
 
@@ -189,7 +191,7 @@ export class MazeLayer {
       const rightX = leftX + cellSize;
       const topY = margin + y * cellSize;
       const botY = topY + cellSize;
-      const mask = walls[cell];
+      const mask = walls[cell] & (this.shownSides?.[cell] ?? ALL_WALLS);
 
       if ((mask & N) !== 0) {
         ctx.moveTo(leftX, topY);

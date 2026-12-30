@@ -49,7 +49,7 @@ export interface TimedRun extends DriveTimes {
 export type CornerStyle = 'square' | 'diagonal';
 
 /** Only the mouse of a model that scores lookouts cuts corners. */
-function cornerStyleOf(recorded: Pick<SolverRunOutput, 'modelMeta'>): CornerStyle {
+export function cornerStyleOf(recorded: Pick<SolverRunOutput, 'modelMeta'>): CornerStyle {
   return contractOf(recorded)?.scores === 'lookout' ? 'diagonal' : 'square';
 }
 

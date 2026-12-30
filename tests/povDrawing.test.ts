@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildSeededMaze } from '../scripts/seededMaze';
 import { E, MAZE_SIZE_PRESETS, type MazeGrid, N, S, W } from '../src/core/maze';
-import { markView } from '../src/core/sight';
+import { markView, markViewAhead } from '../src/core/sight';
 import { Camera } from '../src/engine/camera';
 import type { MouseTrackState, RunnerSnapshot } from '../src/engine/runner';
 import { MazeLayer, getCellWorldSize } from '../src/render/mazeLayer';
@@ -100,15 +100,35 @@ describe('The maze as one mouse knows it', () => {
     expect(layer.showOnly(maze, seen)).toBe(true);
 
     fake.points.forEach((cell, index) => {
-      expect(cell.floor.color).toBe(seen[index] === 1 ? FLOOR : DARK);
+      expect(cell.floor.color).toBe(seen[index] !== 0 ? FLOOR : DARK);
       const neighbors = { [N]: index - width, [E]: index + 1, [S]: index + width, [W]: index - 1 };
       for (const side of [N, E, S, W] as const) {
         const isWall = (maze.walls[index] & side) !== 0;
         const isEdge = side === E ? index % width === width - 1 : side === W && index % width === 0;
-        const isKnown = seen[index] === 1 || (!isEdge && seen[neighbors[side]] === 1);
+        const isKnown = seen[index] !== 0 || (!isEdge && (seen[neighbors[side]] ?? 0) !== 0);
         expect(cell[side].color === WALL).toBe(isWall && isKnown);
       }
     });
+  });
+
+  it('draws only the walls that a mouse which looks ahead has seen', () => {
+    const seen = new Uint8Array(width * height);
+    for (const [cell, side] of [[start, 1], [middle, 0], [middle, 3]]) markViewAhead(seen, maze, { cell, side });
+    layer.showOnly(maze, seen);
+
+    let unseenWalls = 0;
+    fake.points.forEach((cell, index) => {
+      const neighbors = { [N]: index - width, [E]: index + 1, [S]: index + width, [W]: index - 1 };
+      const opposite = { [N]: S, [E]: W, [S]: N, [W]: E };
+      expect(cell.floor.color).toBe(seen[index] !== 0 ? FLOOR : DARK);
+      for (const side of [N, E, S, W] as const) {
+        const isWall = (maze.walls[index] & side) !== 0;
+        const isSeen = ((seen[index] & side) | ((seen[neighbors[side]] ?? 0) & opposite[side])) !== 0;
+        if (seen[index] !== 0 && isWall && !isSeen) unseenWalls++;
+        expect(cell[side].color === WALL).toBe(isWall && isSeen);
+      }
+    });
+    expect(unseenWalls).toBeGreaterThan(0);
   });
 
   it('adds what the mouse sees next, as if it had drawn everything at once', () => {

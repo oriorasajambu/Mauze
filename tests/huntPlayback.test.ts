@@ -206,7 +206,7 @@ describe('The stats of a mouse that explores first and then runs', () => {
       shown.add(panel());
     }
     expect(shown.size).toBeGreaterThan(10);
-    expect(document.querySelector('#mz-logits-title')?.textContent).toBe('AI Opening Scores');
+    expect(document.querySelector('#mz-logits-title')?.textContent).toBe('AI Search Scores');
     expect(isHidden('logits-panel')).toBe(true);
     runner.restart();
     expect(trackA.lastChoice).toBeNull();
