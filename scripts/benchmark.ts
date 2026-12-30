@@ -65,7 +65,7 @@ function legCells(solved: SolverRunOutput[]): string[] {
 function timeCells(solved: ScoredRun[]): string[] {
   return (['search', 'run'] as const).map((leg) => {
     const seconds = solved.flatMap(({ times }) => times[leg] ?? []);
-    return seconds.length === 0 ? '—' : `${mean(seconds).toFixed(1)} s`;
+    return seconds.length === 0 ? '—' : `${mean(seconds).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
   });
 }
 

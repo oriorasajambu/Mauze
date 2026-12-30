@@ -5,8 +5,9 @@ Working notes, so that anyone can pick the work up where it stopped. The finishe
 
 # Echelon
 
-**Outcome: Echelon passed the bar on average over the five route counts.** With 2 to 5 routes alone it is just under the
-10% asked for. It ships with the pull request that holds these notes, and only the owner merges.
+**Outcome: Echelon passed the bar on average over the five route counts, but not everywhere.** With 2 to 5 routes alone it is
+just under the 10% asked for, and on Small and Medium with 3 to 5 routes a plain rule is a little quicker. It ships with
+the pull request that holds these notes, and only the owner merges.
 
 **Echelon races the clock.** It explores and then runs like Dexis, but it goes by seconds. It sees up to 7 cells ahead,
 straight on and along both diagonals, it drives diagonals, and it proves that its fast run is the quickest one.
@@ -73,12 +74,13 @@ mazes on a 4-core cloud machine.
 | Solves every maze, and every fast run is the quickest | all 13,500 | passes |
 | At least 10% less search time than Dexis, averaged over the four sizes | 16.8% with 1 route, 9.8% with 2, 9.2% with 3, and 8.9% with 4 and 5: 10.7% over all | passes on average |
 | The interval shows less search time at every size | yes, with every route count | passes |
-| Quicker than the close-first rule | 10.7% against 6.0%, but up to 2.3% slower on Small and 0.5% on Medium with several routes | passes on average |
+| Quicker than the close-first rule | with 1 route, and on Big and Massive with every route count; not on Small and Medium with 3 to 5 | misses in part |
 | Massive in 3 seconds or less on average | 1.0 s over the route counts | passes |
 | File under 100 KB | 324 bytes | passes |
 
-**The training helps most where a maze is large.** On Small and Medium with several routes the exit is found early, and little
-is left to choose well.
+**The training doesn't help on every maze.** With 3 to 5 routes the close-first rule alone is a little quicker than Echelon on
+Small (1.6 to 2.3%) and Medium (0.1 to 0.5%), and with 2 routes they are level on Small. Averaged over all sizes and route
+counts, Echelon searches 10.7% less than Dexis and the rule 6.0%, because the training gains the most on Big and Massive.
 
 # Dexis
 
