@@ -37,8 +37,7 @@ during playback.
 
 **Generators and solvers are plugins.** Add one by implementing `MazeGeneratorPlugin` or
 `MazeSolverPlugin` and registering it in that folder's `registry.ts`. The dropdowns, share links and
-exports pick it up from there. `src/core/mazeBuilder.ts` turns a seed into a maze
-with a start, an exit and routes, for the app and the scripts alike.
+exports pick it up from there.
 
 **The Mauze AI models are lazy solvers**, listed in `BUILT_IN_MODELS` in `src/core/solvers/builtInSolver.ts`. The
 weights of each load on first use, so `solve()` throws until `load()` has finished. `main.ts` handles the wait in
@@ -54,14 +53,10 @@ starts, the page solves the maze itself.
 - **Same seed, same maze.** Everything random in `core` comes from the `Rng` passed in, never
   `Math.random()`. Adding, removing or reordering `rng` calls in a generator, `pickRandomStart` or
   `pickFarthestDeadEndExit` changes the maze behind every link already shared. So does renaming the
-  `'generator'`, `'placement'` and `'routes'` forks in `mazeBuilder.ts`, or changing when it carves a second maze.
-  `src/core/routes.ts` opens the walls for 2 and 3 routes, and any change to its picks or limits changes the mazes behind links with `routes=2` or `routes=3`. For 4 and 5 routes it
+  `'generator'`, `'placement'` and `'routes'` forks in `main.ts`. `src/core/routes.ts` opens the walls for 2 and 3 routes,
+  and any change to its picks or limits changes the mazes behind links with `routes=2` or `routes=3`. For 4 and 5 routes it
   adds one or two openings to the maze with 3, with random numbers from its own `'more'` fork, and `routeGraph.ts` counts
   the ways. The same goes for those.
-- **A new generator has to leave room for the routes.** `addRoutes` returns null where they don't fit, and `buildMaze` then
-  carves another maze. That may happen to a few Small mazes, not to many. `tests/routes.test.ts` and
-  `tests/mazeMap.test.ts` take every generator in the registry. It also needs recorded mazes of its own, as in
-  `tests/huntAndKill.test.ts`.
 - **Wall bits are N=1, E=2, S=4, W=8**, one byte per cell, row by row. A set bit is a wall. A wall belongs to
   two cells, so change it only with `carveWall` or `carveBetween`. Exported runs store these bytes as they are.
 - **`mauze-ai-v1` is frozen.** People train models against the 257 inputs and the N, E, S, W output order in
@@ -95,13 +90,10 @@ starts, the page solves the maze itself.
   the same walk. Echelon and Fluxion are such mice. Choosing lookouts badly may cost time, but never the quickest fast run.
 - **`DriveSearch` and `timeRun(run, 'diagonal')` follow the same rules**, so the time a mouse plans with is the one it gets.
   Tests check both against a search written another way. Change them together.
-- **The Python engine copy must match the TypeScript one.** After changing Recursive Backtracking, the exit picker, `Rng`,
+- **The Python engine copy must match the TypeScript one.** After changing the generator, exit picker, `Rng`,
   observation, the hunt mouse or the race mouse, run `npm run fixtures` and `pytest training`, then retrain. After editing
   `mauze_env.py`, `hunt_env.py` or `race_env.py`, delete
   `training/__pycache__` first: Numba does not notice changes to functions imported from another file.
-- **The Python copy carves with Recursive Backtracking only**, because no model trains on other mazes. To train on another
-  generator, copy it first, with its own check in `npm run fixtures`. The mazes that `npm run mazes` writes come from the
-  app's code and need no copy.
 - **Mouse POV is only for the person watching.** The runner marks which sides of each cell a mouse has seen (`src/core/sight.ts`)
   from the recorded run, and the drawing hides the rest, walls it hasn't seen included. No solver may read those marks, and share links and exports leave them out.
 - **Times come from the recorded walk**, by the rules in `src/core/driving.ts`. The runner and the export both call `timeRun`,

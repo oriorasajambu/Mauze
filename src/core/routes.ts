@@ -55,7 +55,7 @@ export const MAX_SHARED_START = 0.5;
 /** Exits come from the best tenth, those whose faster way in is longest. */
 const TOP_EXIT_FRACTION = 0.1;
 const EXITS_PER_START = 5;
-/** Far above need: 88 starts were the most that 8,580 test mazes took. A spread of 1.35 would need far more. */
+/** Far above need: 20 starts were the most that 3,260 test mazes took. A spread of 1.35 would need far more. */
 const MAX_STARTS = 500;
 /** How often a 5th route is looked for on top of another 4th one before the exit has to move */
 const FOURTHS_TRIED = 15;
@@ -82,15 +82,9 @@ interface ExitChoice {
 /**
  * Open walls in a maze without loops until exactly `count` routes lead from the start to the exit.
  *
- * `start` is kept if any exit suits it, and drawn again from `rng` if none does. Null if no start will do, which leaves
- * the walls in any state.
+ * `start` is kept if any exit suits it, and drawn again from `rng` if none does.
  */
-export function addRoutes(
-  maze: MazeGrid,
-  start: number,
-  count: Exclude<RouteCount, 1>,
-  rng: Rng,
-): AddedRoutes | null {
+export function addRoutes(maze: MazeGrid, start: number, count: Exclude<RouteCount, 1>, rng: Rng): AddedRoutes {
   return count === 2 || count === 3 ? addFewRoutes(maze, start, count, rng) : addManyRoutes(maze, start, count, rng);
 }
 
@@ -99,7 +93,7 @@ export function addRoutes(
  * without its exit the maze is still a tree. A third route comes from one more opening, between side branches of
  * one of the two. It is always looked for, so the maze with two routes is the one with three, less that opening.
  */
-function addFewRoutes(maze: MazeGrid, start: number, count: 2 | 3, rng: Rng): AddedRoutes | null {
+function addFewRoutes(maze: MazeGrid, start: number, count: 2 | 3, rng: Rng): AddedRoutes {
   for (let attempt = 0; attempt < MAX_STARTS; attempt++) {
     const origin = attempt === 0 ? start : pickRandomStart(maze, rng);
     const { distances, parents } = computeBfsDistances(maze, origin);
@@ -122,7 +116,7 @@ function addFewRoutes(maze: MazeGrid, start: number, count: 2 | 3, rng: Rng): Ad
       return { start: origin, exit: choice.exit, routeLengths: routeLengths.sort((a, b) => a - b), opened };
     }
   }
-  return null;
+  throw new Error(`No start in this ${maze.width}x${maze.height} maze has an exit with several routes.`);
 }
 
 /**
@@ -131,11 +125,11 @@ function addFewRoutes(maze: MazeGrid, start: number, count: 2 | 3, rng: Rng): Ad
  *
  * The random numbers for all this come from a fork, taken after those for the three routes.
  */
-function addManyRoutes(maze: MazeGrid, start: number, count: 4 | 5, rng: Rng): AddedRoutes | null {
+function addManyRoutes(maze: MazeGrid, start: number, count: 4 | 5, rng: Rng): AddedRoutes {
   const wallsBefore = maze.walls.slice();
   let base = addFewRoutes(maze, start, 3, rng);
   const moreRng = rng.fork('more');
-  for (let attempt = 1; attempt <= MAX_STARTS && base; attempt++) {
+  for (let attempt = 1; attempt <= MAX_STARTS; attempt++) {
     const extra = findTwoMore(maze, base, moreRng)?.slice(0, count - 3);
     if (extra) {
       for (const { from, to } of extra) carveBetween(maze, from, to);
@@ -149,7 +143,7 @@ function addManyRoutes(maze: MazeGrid, start: number, count: 4 | 5, rng: Rng): A
     const origin = attempt < EXITS_FOR_FIRST_START ? start : pickRandomStart(maze, moreRng);
     base = addFewRoutes(maze, origin, 3, moreRng);
   }
-  return null;
+  throw new Error(`No exit in this ${maze.width}x${maze.height} maze has ${count} routes.`);
 }
 
 /** A 4th route, and a 5th on top of it. Leaves the maze as it is. */

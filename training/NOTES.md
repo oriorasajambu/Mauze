@@ -607,26 +607,15 @@ the 11×11 ones do use their view. They pick the right branch first about 95% of
 half of the dead ends three cells deep against Axion's 79%. They also loop more often on Massive, so a wider view needs
 a remedy for loops before anything else.
 
-# The mice on Hunt-and-Kill mazes
+# Shelved: Hunt-and-Kill mazes
 
-No mouse was trained on these mazes, and none was changed for them. This is how they did when the app got them, on 4,800
-`benchmark-` mazes: the same number for each of 1 to 5 routes, up to 500 a size. The mazes with one route have about as many
-dead ends as those by Recursive Backtracking, but the shortest route is a fifth as long on Massive. So the optimal ratio is
-lower for every mouse that has to look for the exit.
+**Outcome: built, shipped for about an hour on December 31, 2026, and taken out again.** The owner chose to shelve it for
+now. It is not in the app, and nothing here is waiting for it.
 
-| | Small, 2,500 | Medium, 1,500 | Big, 600 | Massive, 200 |
-| --- | --- | --- | --- | --- |
-| Axion: solved, optimal ratio | 2,499, 52.5% | 1,492, 33.8% | 579, 20.7% | 189, 8.7% |
-| Baryon | 2,500, 53.1% | 1,488, 32.5% | 573, 20.3% | 172, 10.7% |
-| Cypher | all, 78.0% | all, 57.8% | all, 39.6% | all, 24.0% |
-| Dexis: solved with the best fast run, search time | all, 47.5 s | all, 213.7 s | all, 798.6 s | all, 3,171 s |
-| Echelon | all, 43.6 s | all, 196.2 s | all, 729.9 s | all, 2,893 s |
-| Fluxion | all, 44.2 s | all, 194.8 s | all, 731.3 s | all, 2,844 s |
-
-- **The loop guard stopped every run that failed.** It stops a mouse that keeps circling without finding anything new.
-- **Echelon can take long to compute on Massive**: 2.9 s on average, over 5 s in 34 of the 200 mazes, and 19 s at worst. With
-  Recursive Backtracking the longest of 40 took 2.5 s. Fluxion took over 5 s in 7. Most of that goes into the last part of
-  the proof, whether a longer route with fewer turns could be quicker (`whereQuickerCouldBe` in `raceMap.ts`). The run waits
-  for it in the background, so the page still answers.
-- **The routes fit as well as before.** The builder moves the start or the exit about as often as with Recursive Backtracking.
-  Of 48,000 Small mazes, 3 had no room for five routes, and 1 of 73,000 had none for three.
+- **What it was:** a second maze algorithm with shorter routes, in pull request 36, with its tests, its notes on how every
+  mouse did, and `mazeBuilder.ts`, which carves another maze where the routes have no room. The branch `feat/hunt-and-kill`
+  still has it all.
+- **To bring it back**, revert the pull request that took it out, which also removes this section. Merging the branch again
+  won't do it, because git counts it as merged already. It needs a new yes from the owner.
+- **Keep the id `hunt-and-kill` free.** Links and exported runs with it were made in that time. A link opens the same seed
+  with Recursive Backtracking now, so another maze. An exported run still replays, because it holds its own maze.
