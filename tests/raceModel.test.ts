@@ -94,7 +94,7 @@ it('describes each lookout with the documented numbers', () => {
   const drives = { 2: straightSeconds(1), 3: straightSeconds(2), 7: straightSeconds(Math.SQRT1_2) };
   const steps = (cell: keyof typeof drives) => drives[cell] / STEP_SECONDS;
   const best = steps(3) + 5;
-  const sameForAll = [0, 0, 19 / 24, Math.log(3) / 5, Math.log(Math.sqrt(24) / 15) / 2, 1];
+  const sameForAll = [0, 0, 19 / 24, Math.log(3) / 5, Math.log(Math.sqrt(24) / 15) / 2, 1, 0];
   const expected = {
     // The next cell to the east: its south side is unseen, with 19 cells behind it
     2: [

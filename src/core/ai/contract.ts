@@ -40,7 +40,7 @@ export const ACTION_DIM = 4 as const;
 export const OPENING_DIM = 22 as const;
 
 /** Length of the input for one lookout. `describeLookouts` in `lookoutFeatures.ts` fills it. */
-export const LOOKOUT_DIM = 23 as const;
+export const LOOKOUT_DIM = 24 as const;
 
 /** What the model scores: each direction of the next step, or one place to explore at a time */
 export type ModelAnswer = 'directions' | 'opening' | 'lookout';

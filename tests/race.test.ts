@@ -219,7 +219,8 @@ describe('Close first', () => {
 });
 
 describe('The map of a racing mouse', () => {
-  it.each(ROUTE_COUNTS)('knows where the exit can be behind, how far, and how soon, with %i route(s)', (routes) => {
+  it.each(ROUTE_COUNTS)('knows where a look is still worth it, how far, and how soon, with %i route(s)', (routes) => {
+    let choicesWithRoute = 0;
     for (let i = 0; i < 12; i++) {
       const { maze, start, exit } = buildSeededRoutes(`race-map-${i}`, MAZE_SIZE_PRESETS.small, routes);
       const map = new RaceMap(maze, start, exit);
@@ -246,15 +247,26 @@ describe('The map of a racing mouse', () => {
       };
 
       look();
-      while (!map.exitFound) {
-        const lookouts = map.lookoutsWorthTrying(mouse);
-
-        // Every cell with a way to it that has an unseen side, and the exit behind that without crossing such a cell
+      for (let lookouts = map.lookoutsWorthTrying(mouse); lookouts.length > 0; lookouts = map.lookoutsWorthTrying(mouse)) {
         const { distances } = computeBfsDistances(known, start);
+        const toExit = computeBfsDistances(hopeful, exit).distances;
+        const best = distances[exit];
+        if (toExit[start] === best) break; // From here on it goes by time.
+
+        // Without a way to the exit: an unseen side with the exit behind it, without crossing a cell with a way to it.
         const area = new Set([exit]);
         for (const cell of area) {
           for (const next of getAccessibleNeighbors(hopeful, cell)) if (distances[next] === -1) area.add(next);
         }
+        // With one: an unseen side that a route no longer than the best one leaves the known openings through, on its way
+        // from the start, or from the exit if that has a single way in.
+        const hasOneWayIn = getAccessibleNeighbors(known, exit).length === 1;
+        const near = hasOneWayIn ? computeBfsDistances(known, exit).distances : distances;
+        const far = hasOneWayIn ? computeBfsDistances(hopeful, start).distances : toExit;
+        const isWorthIt = (cell: number, next: number) =>
+          best === -1 ? area.has(next) : near[cell] + 1 + far[next] <= best && far[next] < far[cell];
+        if (best !== -1) choicesWithRoute++;
+
         const search = new DriveSearch(known.walls, maze.width);
         search.startFrom(mouse);
         const seconds = new Map<number, number>();
@@ -266,12 +278,17 @@ describe('The map of a racing mouse', () => {
             const unseen = getAccessibleNeighbors(hopeful, cell).filter(
               (next) => !getAccessibleNeighbors(known, cell).includes(next),
             );
-            return unseen.some((next) => area.has(next));
+            return unseen.some((next) => isWorthIt(cell, next));
           })
           .slice(0, MOST_LOOKOUTS);
-        const toExit = computeBfsDistances(hopeful, exit).distances;
         expect(lookouts.map(({ secondsFromMouse }) => secondsFromMouse)).toEqual(expected.map(([, at]) => at));
-        for (const { cell, hopefulStepsToExit } of lookouts) expect(hopefulStepsToExit).toBe(toExit[cell]);
+        for (const { cell, hopefulStepsToExit } of lookouts) {
+          expect(hopefulStepsToExit).toBe(toExit[cell]);
+          if (best === -1) continue;
+          const { leadsOn, possibleSaving } = map.unseenSidesOf(cell);
+          expect({ leadsOn, possibleSaving }).toEqual({ leadsOn: true, possibleSaving: best - near[cell] - far[cell] });
+          expect(map.isProvingFromExit).toBe(hasOneWayIn);
+        }
 
         const { lookout } = choose(lookouts, map);
         for (const next of map.cellsTo(lookout)) {
@@ -281,5 +298,6 @@ describe('The map of a racing mouse', () => {
         }
       }
     }
+    expect(choicesWithRoute).toBeGreaterThan(0);
   });
 });
