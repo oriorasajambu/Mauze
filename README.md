@@ -85,8 +85,9 @@ The panel lists the length of every route in the same colors, and *Route taken* 
 *Optimal ratio* always compares with the shortest. A\* and BFS always find it, and so does Dexis, after a long search.
 Echelon looks for the quickest one instead. With 4 or 5 routes that is now and then a longer one with fewer turns, and then
 *Route taken* says so.
-Axion, Baryon and Cypher walk to the first way in that they find, so they often end up on a slower one: see the scores
-with [2 routes](training/RESULTS-2-ROUTES.md) and with [3 routes](training/RESULTS-3-ROUTES.md).
+Axion, Baryon and Cypher walk to the first way in that they find, so they often end up on a longer one: see the scores
+with [2](training/RESULTS-2-ROUTES.md), [3](training/RESULTS-3-ROUTES.md), [4](training/RESULTS-4-ROUTES.md) and
+[5 routes](training/RESULTS-5-ROUTES.md).
 
 ## Mauze AI
 
@@ -103,7 +104,8 @@ pick it:
   explores until it can prove which route is the shortest, walks back to the start and then runs that route. A small
   network picks where to explore next, and flood fill, the classic contest rule, does the proof.
 - **Echelon** plays the same game by the clock. It also sees up to 7 cells ahead, straight on and along both diagonals,
-  and it drives diagonals. It explores until no quicker run is possible, and its network picks where to look next.
+  and it drives diagonals. It explores until no quicker run is possible. A tiny network, with a
+  single layer, picks where to look next.
 
 **Dexis and Echelon take far more steps than Cypher, and that is the point.** Cypher walks to the first way in that it
 finds. The other two pay for certainty: Dexis's fast run is always the shortest route, and Echelon's always the quickest

@@ -87,6 +87,7 @@ function defineSearchContract(version: string, scores: 'opening' | 'lookout', ob
 
 /** Frozen */
 export const MAUZE_AI_V4 = defineSearchContract('mauze-ai-v4', 'opening', OPENING_DIM);
+/** Frozen */
 export const MAUZE_AI_V5 = defineSearchContract('mauze-ai-v5', 'lookout', LOOKOUT_DIM);
 export const MODEL_CONTRACTS: readonly ModelContract[] = [...WINDOW_CONTRACTS, MAUZE_AI_V4, MAUZE_AI_V5];
 

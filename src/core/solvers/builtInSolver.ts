@@ -52,7 +52,7 @@ export const BUILT_IN_MODELS: readonly BuiltInModel[] = [
     name: 'Mauze AI (Echelon)',
     filename: 'mauze-ai-echelon.safetensors',
     description:
-      'It looks ahead along straights and diagonals, like a contest robot. A small network picks where to explore. Once no quicker run is possible, it walks back and drives the best route, cutting corners.',
+      'It looks ahead along straights and diagonals, like a contest robot. A tiny network picks where to explore. Once no quicker run is possible, it walks back and drives the best route, cutting corners.',
   },
 ];
 
