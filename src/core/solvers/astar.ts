@@ -6,6 +6,7 @@ import {
   reconstructPath,
 } from '../maze';
 import type { Rng } from '../rng';
+import type { ModelSource } from './modelSolver';
 
 export interface SolverRunInput {
   maze: MazeGrid;
@@ -45,6 +46,8 @@ export interface MazeSolverPlugin {
   readonly category: 'classic' | 'ai';
   readonly description: string;
   readonly config?: Record<string, number | string | boolean>;
+  /** The model that plays, once it is loaded. Only solvers of the `ai` category have one. */
+  readonly modelSource?: ModelSource;
   solve(input: SolverRunInput): SolverRunOutput;
 }
 

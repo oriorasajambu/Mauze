@@ -75,8 +75,8 @@ walking back, with a 95% interval for the change. Solve times are means over 60 
 
 **Most of the time goes into flood fill, not the network.** On Massive with one route about half of it updates the distances
 after each new wall, and the network takes about a tenth. Three rewrites played the same games no faster: walling off dead
-ends, giving up on cells that are shut off, and clearing the outdated distances before searching again. If the wait bothers
-people, the next step is to solve in a background worker, so that the page doesn't freeze.
+ends, giving up on cells that are shut off, and clearing the outdated distances before searching again. So the AI
+mice now solve in a background worker instead. It takes as long as before, but the page no longer freezes.
 
 # Cypher
 

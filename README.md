@@ -77,7 +77,8 @@ pick it:
 **Dexis takes far more steps than Cypher, and that is the point.** Cypher walks to the first way in that it finds. Dexis
 pays for certainty: its fast run is always the shortest route. The panel counts the two apart, as *Search Steps* and
 *Fast Run Steps*. With one route there is nothing better to find, so it shows its worth with 2 or 3. On Massive, solving a
-maze can take Dexis a second or more before playback starts, and longer on a phone.
+maze can take Dexis a second or more before playback starts, and longer on a phone. The AI mice solve in the background,
+so you can look around meanwhile or pick something else.
 
 In the app, the **?** in Solver Arena explains how each of them works. See also [how they score](training/RESULTS.md)
 against A\* and BFS, and [how they are trained](training/README.md).

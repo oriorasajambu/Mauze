@@ -1088,12 +1088,12 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.aiModelShapesPre.textContent = shapeLines.join('\n');
   }
 
-  /** Show what is downloading and hold back the actions that need it; null when done. */
-  setSolverLoading(solverNames: string | null): void {
-    const loading = solverNames !== null;
+  /** Say what the mice are waiting for and hold back the actions that need it; null when done. */
+  setSolverLoading(message: string | null): void {
+    const loading = message !== null;
     this.solverLoadingRow.classList.toggle('hidden', !loading);
     this.solverLoadingRow.classList.toggle('flex', loading);
-    this.solverLoadingLabel.textContent = loading ? `Loading ${solverNames}…` : '';
+    this.solverLoadingLabel.textContent = message ?? '';
     const held = [
       this.releaseBtn,
       this.playPauseBtn,
