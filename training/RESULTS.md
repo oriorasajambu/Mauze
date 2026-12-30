@@ -70,11 +70,11 @@ unsolved maze counts as a ratio of 0. Solve time depends on the machine.
 
 | Mouse | Solved | Stopped by loop guard | Stopped by step cap | Steps when solved | Search steps | Fast run steps | Search time | Run time | Cells explored | Optimal ratio | Solve time |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Mauze AI (Axion) | 498 / 500 | 2 | 0 | 7,848 | — | — | 2381.5 s | — | 5,751 | 57.8% | 704.0 ms |
-| Mauze AI (Baryon) | 496 / 500 | 4 | 0 | 7,716 | — | — | 2342.6 s | — | 5,703 | 58.6% | 944.2 ms |
-| Mauze AI (Cypher) | 500 / 500 | 0 | 0 | 5,357 | — | — | 1788.8 s | — | 4,506 | 74.4% | 648.8 ms |
-| Mauze AI (Dexis) | 500 / 500 | 0 | 0 | 16,744 | 13,092 | 3,652 | 3025.7 s | 271.6 s | 6,435 | 22.0% | 1287.2 ms |
-| Mauze AI (Echelon) | 500 / 500 | 0 | 0 | 14,704 | 11,052 | 3,652 | 2248.3 s | 227.4 s | 5,324 | 25.0% | 976.9 ms |
-| Demo model | 498 / 500 | 0 | 2 | 12,465 | — | — | 3588.6 s | — | 8,085 | 33.7% | 187.8 ms |
+| Mauze AI (Axion) | 498 / 500 | 2 | 0 | 7,848 | — | — | 2,381.5 s | — | 5,751 | 57.8% | 704.0 ms |
+| Mauze AI (Baryon) | 496 / 500 | 4 | 0 | 7,716 | — | — | 2,342.6 s | — | 5,703 | 58.6% | 944.2 ms |
+| Mauze AI (Cypher) | 500 / 500 | 0 | 0 | 5,357 | — | — | 1,788.8 s | — | 4,506 | 74.4% | 648.8 ms |
+| Mauze AI (Dexis) | 500 / 500 | 0 | 0 | 16,744 | 13,092 | 3,652 | 3,025.7 s | 271.6 s | 6,435 | 22.0% | 1287.2 ms |
+| Mauze AI (Echelon) | 500 / 500 | 0 | 0 | 14,704 | 11,052 | 3,652 | 2,248.3 s | 227.4 s | 5,324 | 25.0% | 976.9 ms |
+| Demo model | 498 / 500 | 0 | 2 | 12,465 | — | — | 3,588.6 s | — | 8,085 | 33.7% | 187.8 ms |
 | A* | 500 / 500 | 0 | 0 | 20,496 | — | — | — | 271.6 s | 13,819 | 17.9% | 3.5 ms |
 | BFS | 500 / 500 | 0 | 0 | 27,147 | — | — | — | 271.6 s | 13,930 | 13.5% | 2.8 ms |
