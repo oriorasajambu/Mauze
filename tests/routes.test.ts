@@ -119,23 +119,28 @@ describe.each([2, 3, 4, 5] as const)('Mazes with %i routes', (count) => {
 });
 
 describe('Finding the routes to draw', () => {
-  it.each(Object.values(MAZE_SIZE_PRESETS))('finds every route of $label mazes', (preset) => {
-    for (const count of ROUTE_COUNTS) {
-      for (let i = 0; i < (preset.width > 100 ? 5 : 40); i++) {
-        const { maze, start, exit, routeLengths } = buildSeededRoutes(`draw-${preset.key}-${i}`, preset, count);
-        const wallsBefore = maze.walls.slice();
-        const routes = findRoutes(maze, start, exit, routeLengths);
-        expect(routes.map((route) => route.length - 1)).toEqual(routeLengths);
-        for (const route of routes) {
-          expect([route[0], route[route.length - 1]]).toEqual([start, exit]);
-          expect(new Set(route).size).toBe(route.length);
-          for (let step = 1; step < route.length; step++) {
-            const dir = directionBetween(maze.width, route[step - 1], route[step]);
-            expect(dir !== null && !hasWallByIndex(maze, route[step - 1], dir)).toBe(true);
-          }
-        }
-        expect(maze.walls).toEqual(wallsBefore);
+  const everyCase = Object.values(MAZE_SIZE_PRESETS).flatMap((preset) =>
+    ROUTE_COUNTS.map((count) => ({ preset, label: preset.label, count })),
+  );
+
+  it.each(everyCase)('finds every route of $label mazes with $count', ({ preset, count }) => {
+    for (let i = 0; i < (preset.width > 100 ? 5 : 40); i++) {
+      const { maze, start, exit, routeLengths } = buildSeededRoutes(`draw-${preset.key}-${i}`, preset, count);
+      const wallsBefore = maze.walls.slice();
+      const routes = findRoutes(maze, start, exit, routeLengths);
+      expect(routes.map((route) => route.length - 1)).toEqual(routeLengths);
+      for (const route of routes) {
+        expect([route[0], route[route.length - 1]]).toEqual([start, exit]);
+        expect(new Set(route).size).toBe(route.length);
+        // All steps in one check, because thousands of them take longer than finding the routes
+        const steps = route.slice(1).map((to, step) => ({ from: route[step], to }));
+        const blocked = steps.filter(({ from, to }) => {
+          const dir = directionBetween(maze.width, from, to);
+          return dir === null || hasWallByIndex(maze, from, dir);
+        });
+        expect(blocked).toEqual([]);
       }
+      expect(maze.walls).toEqual(wallsBefore);
     }
   });
 
