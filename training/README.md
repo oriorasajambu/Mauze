@@ -135,7 +135,7 @@ and walking back, because the fast run is always the shortest route.
 
 ### Train a mouse that races the clock
 
-`mauze-ai-v5` works the same way, with `race.py` and mazes with 1 to 5 routes:
+`mauze-ai-v5` has its own training too (`race.py`), on mazes with 1 to 5 routes. It takes about 40 minutes on 4 cores:
 
 ```bash
 npm run mazes -- --prefix train-race --size small --count 4000 --routes 5      # and medium 2400, big 400
@@ -146,7 +146,6 @@ npm run compare -- close-first training/runs/try.safetensors --prefix validation
 
 The rule to beat is `close-first`: drive to the lookout that is closest in time, with a slight lean towards the exit. The
 comparison counts seconds. A `mauze-ai-v4` model can take part, and then it drives by the same rules and cuts corners too.
-A run goes on where it stopped if you start it again with the same `--name`.
 
 ### Ship a new model
 
@@ -207,9 +206,12 @@ gave Baryon 0.8 of its 1.8 points over Axion. [NOTES.md](NOTES.md) has the numbe
 **The mouse that explores first learns by trying.** Nobody can say which opening is best, because that hangs on walls the
 mouse hasn't seen. So `hunt.py` stops games at a choice, sends the mouse through up to six of the openings, lets it
 finish the maze each time and counts the steps. The network learns to score the cheaper ones lower, on top of flood
-fill's own score. Then the better mouse plays the next round. `race.py` does the same with lookouts and seconds, on top of
-a rule of its own. That rule comes first: `evolve.py` tries small changes to the weights of a plain weighted sum, plays
-whole games with each and keeps what makes the searches shorter.
+fill's own score. Then the better mouse plays the next round.
+
+**The mouse that races the clock learns by whole games.** Learning from single choices made it slower, because most of what a
+choice costs is luck. So `race.py` changes the weights a little in 14 ways, plays the same two thousand mazes with each, and
+moves towards the ones that searched quickest, over and over (`evolve.py`). That only works with few weights, so this network
+is a single layer.
 
 **No favourite direction.** The weights are tied so that turning or mirroring a maze turns or mirrors
 the choice (`network.py`). The exported file is still a plain MLP.
@@ -232,7 +234,7 @@ come from mazes the model never saw.
 | `hunt.py` | The training loop for that mouse |
 | `race_env.py` | Python copy of the mouse that races the clock, of its clock, and of what its model sees |
 | `race.py` | The training loop for that mouse |
-| `evolve.py` | The search for the weights of that mouse's rule |
-| `scorer.py` | The network that both of them train, and its loss |
+| `evolve.py` | The search for good weights by trying, for that training |
+| `scorer.py` | The network that `hunt.py` trains, its loss, and the files of both |
 | `test_*.py`, `fixtures/` | Proof that the Python copy matches the app |
 | `NOTES.md` | Settings, measurements and decisions on the way to Baryon, Cypher and Dexis |
