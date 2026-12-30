@@ -268,7 +268,7 @@ describe('Exported runs', () => {
   const reread = (changes: object) => parseDebugRunJson(JSON.stringify({ ...exported, ...changes }));
 
   it('carry the length of every route', () => {
-    expect(exported.schemaVersion).toBe(3);
+    expect(exported.schemaVersion).toBe(4);
     expect(reread({}).routeLengths).toEqual(routeLengths);
   });
 
@@ -293,6 +293,6 @@ describe('Exported runs', () => {
   });
 
   it('of a newer version are refused', () => {
-    expect(() => reread({ schemaVersion: 4 })).toThrow('Unsupported schemaVersion "4"');
+    expect(() => reread({ schemaVersion: 5 })).toThrow('Unsupported schemaVersion "5"');
   });
 });

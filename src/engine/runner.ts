@@ -1,3 +1,4 @@
+import { type DriveTimes, type TimedRun, timeRun } from '../core/driving';
 import type { CarveEvent, MoveChoice, MoveLeg, SolveEvent } from '../core/events';
 import {
   ALL_WALLS,
@@ -66,6 +67,9 @@ export interface MouseTrackState {
   solved: boolean;
   finalMetrics: SolverMetrics;
   liveMetrics: SolverMetrics;
+  /** What the walk would take in a real maze */
+  readonly timedRun: TimedRun;
+  liveTimes: DriveTimes;
 }
 
 export interface RunnerSessionInput {
@@ -105,6 +109,11 @@ export interface RunnerCallbacks {
   onMazeCarveBatch?: (maze: MazeGrid, carvedPairs: Array<[number, number]>) => void;
   /** Emitted whenever playback state, mouse positions, or live metrics update */
   onUpdate?: (snapshot: RunnerSnapshot) => void;
+}
+
+/** The times before the first step. A mouse that never walks a search has none to count. */
+function createLiveTimes({ search }: DriveTimes): DriveTimes {
+  return { search: search === null ? null : 0, run: null };
 }
 
 export class Runner {
@@ -399,6 +408,7 @@ export class Runner {
   }
 
   private createTrack(slot: 'A' | 'B', output: SolverRunOutput): MouseTrackState {
+    const timedRun = timeRun(output);
     const total = this.session.finalMaze.width * this.session.finalMaze.height;
     const parents = new Int32Array(total);
     parents.fill(-1);
@@ -427,6 +437,8 @@ export class Runner {
       solved: false,
       finalMetrics: { ...output.metrics },
       liveMetrics: this.createLiveMetrics(output.metrics),
+      timedRun,
+      liveTimes: createLiveTimes(timedRun),
     };
     this.lookAround(track);
     return track;
@@ -444,6 +456,11 @@ export class Runner {
       solveTimeMs,
       ...(legSteps ? { legSteps: { explore: 0, return: 0, run: 0 } } : {}),
     };
+  }
+
+  private showFinalScores(track: MouseTrackState): void {
+    track.liveMetrics = { ...track.finalMetrics };
+    track.liveTimes = { search: track.timedRun.search, run: track.timedRun.run };
   }
 
   /** Mark what the mouse sees from where it is now. */
@@ -467,6 +484,7 @@ export class Runner {
     track.completed = false;
     track.solved = false;
     track.liveMetrics = this.createLiveMetrics(track.finalMetrics);
+    track.liveTimes = createLiveTimes(track.timedRun);
     track.seen.fill(0);
     this.lookAround(track);
   }
@@ -700,6 +718,8 @@ export class Runner {
             else if (ev.leg !== 'explore') track.lastChoice = null;
             if (track.liveMetrics.legSteps) track.liveMetrics.legSteps[ev.leg]++;
           }
+          const part = ev.leg === 'run' ? 'run' : 'search';
+          track.liveTimes[part] = (track.liveTimes[part] ?? 0) + track.timedRun.eventSeconds[track.cursor - 1];
 
           const dir = directionBetween(width, ev.from, ev.to);
           if (dir !== null) {
@@ -737,7 +757,7 @@ export class Runner {
             track.activeTrail = partial.length > 0 ? partial : [track.currentCell];
           }
           // Synchronize final exact metrics on completion
-          track.liveMetrics = { ...track.finalMetrics };
+          this.showFinalScores(track);
           break;
         }
       }
@@ -747,7 +767,7 @@ export class Runner {
     if (!track.completed) {
       if (track.cursor >= events.length) {
         track.completed = true;
-        track.liveMetrics = { ...track.finalMetrics };
+        this.showFinalScores(track);
       } else {
         if (track.leg !== 'run') {
           track.activeTrail = reconstructPath(track.parents, this.session.startIndex, track.currentCell);
