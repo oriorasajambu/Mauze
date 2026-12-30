@@ -54,6 +54,14 @@ export const BUILT_IN_MODELS: readonly BuiltInModel[] = [
     description:
       'It looks ahead along straights and diagonals, like a contest robot. A tiny network picks where to explore. Once no quicker run is possible, it walks back and drives the best route, cutting corners.',
   },
+  {
+    solverId: 'mauze-ai-fluxion',
+    codename: 'Fluxion',
+    name: 'Mauze AI (Fluxion)',
+    filename: 'mauze-ai-fluxion.safetensors',
+    description:
+      "Plays like Echelon, but questions its own path. It tries the finish's other way in backward, compares the two, then looks for shortcuts on the first path. It thinks out loud and runs the quickest path.",
+  },
 ];
 
 /** A solver whose weights are fetched the first time someone picks it. */

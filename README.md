@@ -17,8 +17,10 @@ Everything runs on the page. There is no server, and nothing you upload leaves y
 - **Compare them live:** steps taken, the time a robot would take in a real maze, cells explored, backtracks, optimal
   ratio, route taken and solve time. For a mouse that explores first, the search and the fast run are counted apart.
 - **See the maze as a mouse does:** tick Mouse POV, and the cells that mouse hasn't seen go dark. With two mice, pick
-  the one to watch. Axion, Baryon and Cypher see a square around themselves, drawn as a colored frame. Echelon sees ahead
-  along the colored lines. Dexis, A\* and BFS only know the cells they have explored. The mice run exactly the same either way.
+  the one to watch. Axion, Baryon and Cypher see a square around themselves, drawn as a colored frame. Echelon and
+  Fluxion see ahead along the colored lines. Dexis, A\* and BFS only know the cells they have explored. The mice run exactly the same either way.
+- **Read a mouse's thoughts:** Fluxion questions its own route and says what it thinks, over the maze and in a list under
+  the stats.
 - **Control playback:** play, pause, step forward, restart, skip to the end, and speeds from 1x to Instant.
 - **Bring your own AI:** drop in a `.safetensors` model and it joins the solver list. See
   [below](#bring-your-own-ai).
@@ -49,8 +51,8 @@ how long your device computed.
 
 - **Search Time** is everything a mouse walks before it knows the way. Axion, Baryon and Cypher walk to the exit once, so
   that is all they have. A\* and BFS have none, because their search jumps between branches.
-- **Run Time** is one run from the start to the exit on the way the mouse found: the fast run of Dexis or Echelon, or the
-  route of A\* or BFS.
+- **Run Time** is one run from the start to the exit on the way the mouse found: the fast run of Dexis, Echelon or
+  Fluxion, or the route of A\* or BFS.
 
 The rules are simple ones in the spirit of a Micromouse contest, not a simulated robot, so take the seconds as a way to
 compare mice:
@@ -64,8 +66,9 @@ compare mice:
 | Entering a cell for the first time | 0.3 s extra, to look around |
 | Turning round | 0.3 s extra |
 
-**Echelon cuts corners, and the others don't.** It turns in the opening between two cells and not in the middle of a cell,
-so a staircase of cells is one diagonal straight. It stops to look around only where it hasn't seen every wall from afar.
+**Echelon and Fluxion cut corners, and the others don't.** They turn in the opening between two cells and not in the middle
+of a cell, so a staircase of cells is one diagonal straight. They stop to look around only where they haven't seen every
+wall from afar.
 
 ### Several routes
 
@@ -83,7 +86,7 @@ They fade once the mice run, and in Mouse POV only the parts that the mouse has 
 
 The panel lists the length of every route in the same colors, and *Route taken* says which one a mouse ended up on, with 1 for the shortest.
 *Optimal ratio* always compares with the shortest. A\* and BFS always find it, and so does Dexis, after a long search.
-Echelon looks for the quickest one instead. With 4 or 5 routes that is now and then a longer one with fewer turns, and then
+Echelon and Fluxion look for the quickest one instead. With 4 or 5 routes that is now and then a longer one with fewer turns, and then
 *Route taken* says so.
 Axion, Baryon and Cypher walk to the first way in that they find, so they often end up on a longer one: see the scores
 with [2](training/RESULTS-2-ROUTES.md), [3](training/RESULTS-3-ROUTES.md), [4](training/RESULTS-4-ROUTES.md) and
@@ -92,7 +95,7 @@ with [2](training/RESULTS-2-ROUTES.md), [3](training/RESULTS-3-ROUTES.md), [4](t
 ## Mauze AI
 
 Mauze AI is the game's own neural mouse. It sees only the cells around it, the direction of the exit and where
-it has already been, and it walks every step itself. There are five models, and each downloads the first time you
+it has already been, and it walks every step itself. There are six models, and each downloads the first time you
 pick it:
 
 - **Axion** sees 7×7 cells.
@@ -106,13 +109,16 @@ pick it:
 - **Echelon** plays the same game by the clock. It also sees up to 7 cells ahead, straight on and along both diagonals,
   and it drives diagonals. It explores until no quicker run is possible. A tiny network, with a
   single layer, picks where to look next.
+- **Fluxion** is Echelon with a doubt. Once it has found a first path, it goes back from the exit through the other way in
+  and compares the two. Then it drives to the start and tries the first path again, for shortcuts. It says what it thinks
+  while it does so. Its network is Echelon's, unchanged. With 2 to 5 routes its search takes 9% longer on average.
 
-**Dexis and Echelon take far more steps than Cypher, and that is the point.** Cypher walks to the first way in that it
-finds. The other two pay for certainty: Dexis's fast run is always the shortest route, and Echelon's always the quickest
-one. The panel counts search and run apart, in steps and in seconds. With one route there is nothing better to find, so
-they show their worth with several. On Massive, solving a maze can take them a second or more before playback starts, and
-longer on a phone. The AI mice solve in the background,
-so you can look around meanwhile or pick something else.
+**Dexis, Echelon and Fluxion take far more steps than Cypher, and that is the point.** Cypher walks to the first way in
+that it finds. The other three pay for certainty: Dexis's fast run is always the shortest route, and that of Echelon and
+Fluxion always the quickest one. The panel counts search and run apart, in steps and in seconds. With one route there is
+nothing better to find, so they show their worth with several. On Massive, solving a maze can take them a second or more
+before playback starts, and longer on a phone. The AI mice solve in the background, so you can look around meanwhile or
+pick something else.
 
 In the app, the **?** in Solver Arena explains how each of them works. See also [how they score](training/RESULTS.md)
 against A\* and BFS, and [how they are trained](training/README.md).

@@ -34,6 +34,7 @@ describe('Built-in Mauze AI', () => {
       ['mauze-ai-cypher', 'Mauze AI (Cypher)'],
       ['mauze-ai-dexis', 'Mauze AI (Dexis)'],
       ['mauze-ai-echelon', 'Mauze AI (Echelon)'],
+      ['mauze-ai-fluxion', 'Mauze AI (Fluxion)'],
     ]);
 
     const state = parseHashString('#seed=abc&size=big&gen=recursive-dfs&solverA=mauze-ai&solverB=mauze-ai-baryon');

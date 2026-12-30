@@ -153,11 +153,12 @@ An AI mouse sees only the cells around it, 7×7 for Axion and the demo model and
 It walks every step, dead ends and the way back out included. Cypher has Baryon's network, and it also remembers
 every cell it has seen: a fixed rule keeps it out of branches that provably don't hold the exit.
 
-Dexis and Echelon play yet another game. They explore until they have proven the best route, walk back to the start and
-run it. Dexis sees only the walls of its own cell and goes for the shortest route. Echelon also sees ahead, cuts corners
-and goes for the quickest one. "Steps when solved" counts all three. "Search steps" is exploring plus the
-walk back, and "Fast run steps" is the run alone. The mice to compare their search with are not in the
-app: [NOTES.md](NOTES.md) has those comparisons.
+Dexis, Echelon and Fluxion play yet another game. They explore until they have proven the best route, walk back to the
+start and run it. Dexis sees only the walls of its own cell and goes for the shortest route. Echelon also sees ahead, cuts
+corners and goes for the quickest one. Fluxion is Echelon with another order of looking: it goes back through the exit's
+other way in first. "Steps when solved" counts all three parts. "Search steps" is exploring plus the walk back, and "Fast run
+steps" is the run alone. The mice to compare their search with are not in the app: [NOTES.md](NOTES.md) has those
+comparisons.
 
 "Search time" and "Run time" are what the walk would take a robot in a real maze. The README says how they are worked out.
 
