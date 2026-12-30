@@ -79,15 +79,15 @@ starts, the page solves the maze itself.
   steps, but never the shortest fast run.
 - **The race mouse knows only the walls it has seen**, from its own cell and up to 7 cells ahead, straight on and along both
   diagonals. `RaceMap` reads a wall nowhere but in `look`. `tests/race.test.ts` turns over the walls it never saw and expects
-  the same walk. No built-in model plays it yet. Choosing lookouts badly may cost time, but never the quickest fast run.
+  the same walk. Echelon is such a mouse. Choosing lookouts badly may cost time, but never the quickest fast run.
 - **`DriveSearch` and `timeRun(run, 'diagonal')` follow the same rules**, so the time a mouse plans with is the one it gets.
   Tests check both against a search written another way. Change them together.
 - **The Python engine copy must match the TypeScript one.** After changing the generator, exit picker, `Rng`,
   observation, the hunt mouse or the race mouse, run `npm run fixtures` and `pytest training`, then retrain. After editing
   `mauze_env.py`, `hunt_env.py` or `race_env.py`, delete
   `training/__pycache__` first: Numba does not notice changes to functions imported from another file.
-- **Mouse POV is only for the person watching.** The runner marks what each mouse has seen (`src/core/sight.ts`) from the
-  recorded run, and the drawing hides the rest. No solver may read those marks, and share links and exports leave them out.
+- **Mouse POV is only for the person watching.** The runner marks which sides of each cell a mouse has seen (`src/core/sight.ts`)
+  from the recorded run, and the drawing hides the rest, walls it hasn't seen included. No solver may read those marks, and share links and exports leave them out.
 - **Times come from the recorded walk**, by the rules in `src/core/driving.ts`. The runner and the export both call `timeRun`,
   so a run from an old file has times too. Changing a rule changes every score, so change the table in the README with it.
 - **Solver and generator ids are public.** Links and exported runs contain them. `mauze-ai` means Axion for good.

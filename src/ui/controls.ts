@@ -134,7 +134,7 @@ export class Controls {
   private readonly routeTakenRow: HTMLElement;
   private readonly metricRouteA: HTMLElement;
   private readonly metricRouteB: HTMLElement;
-  /** The length of every route in this maze, fastest first */
+  /** The length of every route in this maze, shortest first */
   private routeLengths: number[] = [];
   private readonly seedInput: HTMLInputElement;
   private readonly genSelect: HTMLSelectElement;
@@ -228,7 +228,7 @@ export class Controls {
             </div>
             <h1 class="text-base font-bold tracking-wider text-slate-100">MAUZE</h1>
             <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30">
-              v6 Mauze AI
+              v7 Mauze AI
             </span>
           </div>
           <span id="mz-summary-badge" class="hidden sm:inline-flex items-center text-xs text-slate-400 bg-slate-800/70 border border-slate-700/70 px-2.5 py-0.5 rounded-md font-mono">
@@ -543,7 +543,7 @@ export class Controls {
                     <td id="mz-m-ratio-b" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
                   </tr>
                   <tr id="mz-route-taken-row" class="hidden">
-                    <td class="py-1.5 px-2.5 font-sans text-slate-300" title="1 is the fastest route">Route Taken</td>
+                    <td class="py-1.5 px-2.5 font-sans text-slate-300" title="1 is the shortest route. A mouse that cuts corners can be quicker on a longer one.">Route Taken</td>
                     <td id="mz-m-route-a" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
                     <td id="mz-m-route-b" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
                   </tr>
@@ -1394,7 +1394,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     const logitsB = trackB ? this.formatLogits(trackB) : null;
     this.logitsPanel.classList.toggle('hidden', !logitsA && !logitsB);
     const isPickingDirections = [trackA, trackB].some((track) => track && !track.leg && this.formatLogits(track));
-    this.logitsTitle.textContent = isPickingDirections ? 'AI Action Logits [N, E, S, W]' : 'AI Opening Scores';
+    this.logitsTitle.textContent = isPickingDirections ? 'AI Action Logits [N, E, S, W]' : 'AI Search Scores';
     this.showLogitsRow(this.logitsRowA, this.logitsValuesA, logitsA);
     this.showLogitsRow(this.logitsRowB, this.logitsValuesB, logitsB);
   }
@@ -1417,16 +1417,22 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     if (text) values.textContent = text;
   }
 
-  /** Such as "2 of 3" once a mouse has arrived. Its trail is then its route, without the detours. */
-  private formatRouteTaken({ solved, activeTrail }: MouseTrackState): string {
+  /**
+   * Such as "2 of 3" once a mouse has arrived. Its trail is then its route, without the detours. A mouse that races the
+   * clock takes a longer route only when that is the quickest one, and then this says so.
+   */
+  private formatRouteTaken({ solved, activeTrail, corners }: MouseTrackState): string {
     const route = solved ? routeTaken(activeTrail, this.routeLengths) : null;
-    return route === null ? '—' : `${route} of ${this.routeLengths.length}`;
+    if (route === null) return '—';
+    const isQuicker = corners === 'diagonal' && route > 1;
+    return `${route} of ${this.routeLengths.length}${isQuicker ? ', quickest' : ''}`;
   }
 
   /** What the panel says about a mouse's last move, or null for a mouse without a model. */
-  private formatLogits({ lastLogits, onlyWayLeft, lastChoice, modelMeta }: MouseTrackState): string | null {
-    if (lastChoice?.openings === 1 && modelMeta?.contractVersion) return 'Only one opening left';
-    if (lastChoice?.score !== undefined) return `${lastChoice.openings} openings · lowest ${lastChoice.score.toFixed(2)}`;
+  private formatLogits({ lastLogits, onlyWayLeft, lastChoice, modelMeta, seesAhead }: MouseTrackState): string | null {
+    const option = seesAhead ? 'lookout' : 'opening';
+    if (lastChoice?.openings === 1 && modelMeta?.contractVersion) return `Only one ${option} left`;
+    if (lastChoice?.score !== undefined) return `${lastChoice.openings} ${option}s · lowest ${lastChoice.score.toFixed(2)}`;
     if (onlyWayLeft) return 'Only one way left';
     if (!lastLogits) return null;
     const [n, e, s, w] = lastLogits.map((logit) => logit.toFixed(2));

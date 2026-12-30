@@ -17,8 +17,8 @@ Everything runs on the page. There is no server, and nothing you upload leaves y
 - **Compare them live:** steps taken, the time a robot would take in a real maze, cells explored, backtracks, optimal
   ratio, route taken and solve time. For a mouse that explores first, the search and the fast run are counted apart.
 - **See the maze as a mouse does:** tick Mouse POV, and the cells that mouse hasn't seen go dark. With two mice, pick
-  the one to watch. Axion, Baryon and Cypher see a square around themselves, drawn as a colored frame. Dexis, A\* and
-  BFS only know the cells they have explored. The mice run exactly the same either way.
+  the one to watch. Axion, Baryon and Cypher see a square around themselves, drawn as a colored frame. Echelon sees ahead
+  along the colored lines. Dexis, A\* and BFS only know the cells they have explored. The mice run exactly the same either way.
 - **Control playback:** play, pause, step forward, restart, skip to the end, and speeds from 1x to Instant.
 - **Bring your own AI:** drop in a `.safetensors` model and it joins the solver list. See
   [below](#bring-your-own-ai).
@@ -49,8 +49,8 @@ how long your device computed.
 
 - **Search Time** is everything a mouse walks before it knows the way. Axion, Baryon and Cypher walk to the exit once, so
   that is all they have. A\* and BFS have none, because their search jumps between branches.
-- **Run Time** is one run from the start to the exit on the way the mouse found: Dexis's fast run, or the route of A\* or
-  BFS.
+- **Run Time** is one run from the start to the exit on the way the mouse found: the fast run of Dexis or Echelon, or the
+  route of A\* or BFS.
 
 The rules are simple ones in the spirit of a Micromouse contest, not a simulated robot, so take the seconds as a way to
 compare mice:
@@ -64,29 +64,35 @@ compare mice:
 | Entering a cell for the first time | 0.3 s extra, to look around |
 | Turning round | 0.3 s extra |
 
+**Echelon cuts corners, and the others don't.** It turns in the opening between two cells and not in the middle of a cell,
+so a staircase of cells is one diagonal straight. It stops to look around only where it hasn't seen every wall from afar.
+
 ### Several routes
 
 With 2 or 3 routes, one or two walls of the same maze are opened, and the exit moves to a spot with two ways in. Every
-route is at least 15% longer than the next faster one, and the slowest is at most 1.5 times as long as the fastest. The
-same seed always gives the same routes. The fastest one is shorter than the single route would be, so runs are shorter too.
+route is at least 15% longer than the next shorter one, and the longest is at most 1.5 times as long as the shortest. The
+same seed always gives the same routes. The shortest one is shorter than the single route would be, so runs are shorter too.
 
 With 4 or 5 routes, one or two more walls are opened in the maze with 3. The routes are closer then: at least 5% apart,
-with the same limit for the slowest. In about 1 in 15 Small mazes no 5th route fits, and the exit moves once more. On the
+with the same limit for the longest. In about 1 in 15 Small mazes no 5th route fits, and the exit moves once more. On the
 larger sizes that is rare.
 
 Every route is drawn in the maze as soon as it is ready, so you know the answer before a mouse moves: green for the
 shortest, red for the longest, and yellow to orange for those in between. Where routes share a passage, their colors take turns.
 They fade once the mice run, and in Mouse POV only the parts that the mouse has seen are drawn.
 
-The panel lists the length of every route in the same colors, and *Route taken* says which one a mouse ended up on, with 1 for the fastest.
-*Optimal ratio* always compares with the fastest. A\* and BFS always find it, and so does Dexis, after a long search.
-Axion, Baryon and Cypher walk to the first way in that they find, so they often end up on a slower one: see the scores
-with [2 routes](training/RESULTS-2-ROUTES.md) and with [3 routes](training/RESULTS-3-ROUTES.md).
+The panel lists the length of every route in the same colors, and *Route taken* says which one a mouse ended up on, with 1 for the shortest.
+*Optimal ratio* always compares with the shortest. A\* and BFS always find it, and so does Dexis, after a long search.
+Echelon looks for the quickest one instead. With 4 or 5 routes that is now and then a longer one with fewer turns, and then
+*Route taken* says so.
+Axion, Baryon and Cypher walk to the first way in that they find, so they often end up on a longer one: see the scores
+with [2](training/RESULTS-2-ROUTES.md), [3](training/RESULTS-3-ROUTES.md), [4](training/RESULTS-4-ROUTES.md) and
+[5 routes](training/RESULTS-5-ROUTES.md).
 
 ## Mauze AI
 
 Mauze AI is the game's own neural mouse. It sees only the cells around it, the direction of the exit and where
-it has already been, and it walks every step itself. There are four models, and each downloads the first time you
+it has already been, and it walks every step itself. There are five models, and each downloads the first time you
 pick it:
 
 - **Axion** sees 7×7 cells.
@@ -97,11 +103,15 @@ pick it:
 - **Dexis** plays another game, the one of a Micromouse contest. It sees only the walls of the cell it stands in. It
   explores until it can prove which route is the shortest, walks back to the start and then runs that route. A small
   network picks where to explore next, and flood fill, the classic contest rule, does the proof.
+- **Echelon** plays the same game by the clock. It also sees up to 7 cells ahead, straight on and along both diagonals,
+  and it drives diagonals. It explores until no quicker run is possible. A tiny network, with a
+  single layer, picks where to look next.
 
-**Dexis takes far more steps than Cypher, and that is the point.** Cypher walks to the first way in that it finds. Dexis
-pays for certainty: its fast run is always the shortest route. The panel counts the two apart, as *Search Steps* and
-*Fast Run Steps*. With one route there is nothing better to find, so it shows its worth with several. On Massive, solving a
-maze can take Dexis a second or more before playback starts, and longer on a phone. The AI mice solve in the background,
+**Dexis and Echelon take far more steps than Cypher, and that is the point.** Cypher walks to the first way in that it
+finds. The other two pay for certainty: Dexis's fast run is always the shortest route, and Echelon's always the quickest
+one. The panel counts search and run apart, in steps and in seconds. With one route there is nothing better to find, so
+they show their worth with several. On Massive, solving a maze can take them a second or more before playback starts, and
+longer on a phone. The AI mice solve in the background,
 so you can look around meanwhile or pick something else.
 
 In the app, the **?** in Solver Arena explains how each of them works. See also [how they score](training/RESULTS.md)

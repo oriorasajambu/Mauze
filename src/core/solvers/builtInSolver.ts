@@ -46,6 +46,14 @@ export const BUILT_IN_MODELS: readonly BuiltInModel[] = [
     description:
       'Plays like a contest robot: it sees only the walls of its own cell. A small network picks where to explore, flood fill proves which route is the shortest, then it walks back and runs that route.',
   },
+  {
+    solverId: 'mauze-ai-echelon',
+    codename: 'Echelon',
+    name: 'Mauze AI (Echelon)',
+    filename: 'mauze-ai-echelon.safetensors',
+    description:
+      'It looks ahead along straights and diagonals, like a contest robot. A tiny network picks where to explore. Once no quicker run is possible, it walks back and drives the best route, cutting corners.',
+  },
 ];
 
 /** A solver whose weights are fetched the first time someone picks it. */
