@@ -12,12 +12,12 @@ import numpy as np
 class Evolution:
     """Call `ask` for the weights to try and `tell` how costly each was, over and over. `mean` is the best guess."""
 
-    def __init__(self, start: np.ndarray, spread: float, rng: np.random.Generator):
+    def __init__(self, start: np.ndarray, spread: float, rng: np.random.Generator, population: int | None = None):
         n = len(start)
         self.mean = start.astype(np.float64)
         self.spread = spread
         self.rng = rng
-        self.population = 4 + int(3 * np.log(n)) + 2
+        self.population = population or 4 + int(3 * np.log(n)) + 2
         parents = self.population // 2
         shares = np.log(parents + 0.5) - np.log(np.arange(1, parents + 1))
         self.shares = shares / shares.sum()
