@@ -29,6 +29,11 @@ export function straightSeconds(cells: number): number {
   return (2 * (TOP_SPEED - TURN_SPEED)) / ACCELERATION + (meters - metersSpentOnSpeed) / TOP_SPEED;
 }
 
+/** The time for that many cells at top speed. A straight gets longer by at least this much for each cell added to it. */
+export function secondsAtTopSpeed(cells: number): number {
+  return (cells * CELL_METERS) / TOP_SPEED;
+}
+
 /** In seconds. Null for what a mouse doesn't do */
 export interface DriveTimes {
   /** Everything before the fast run, or the whole walk of a mouse that makes a single one */

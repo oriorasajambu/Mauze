@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildSeededRoutes } from '../scripts/seededMaze';
-import { DriveSearch } from '../src/core/driveSearch';
+import { DriveSearch, type MousePlace } from '../src/core/driveSearch';
 import { NEW_CELL_SECONDS, TURN_ROUND_SECONDS, straightSeconds, timeRun } from '../src/core/driving';
 import type { MoveLeg, SolveEvent } from '../src/core/events';
 import {
@@ -191,5 +191,49 @@ describe('The search for the quickest drive', () => {
     const search = new DriveSearch(createMazeGrid(3, 3).walls, 3);
     search.startFrom({ cell: 0, side: null }, { cell: 8 });
     expect(search.reachTarget()).toBe(Infinity);
+  });
+});
+
+describe('The nearest marked places', () => {
+  /** What `nearestMarked` stands in for */
+  function plainNearest(search: DriveSearch, mouse: MousePlace, marks: Uint8Array, most: number) {
+    const marked = marks.slice();
+    const places: number[] = [];
+    search.startFrom(mouse);
+    for (let place = search.next(); place !== -1 && places.length < most; place = search.next()) {
+      if (marked[place >> 2] === 0) continue;
+      marked[place >> 2] = 0;
+      places.push(place);
+    }
+    return places.map((place) => ({ place, seconds: search.seconds[place], cells: search.cellsTo(place) }));
+  }
+
+  it.each([
+    ...ROUTE_COUNTS.map((routes) => ({ name: `a maze with ${routes} route(s)`, routes, openWalls: 0 })),
+    // Without most of its walls a maze is full of drives that take exactly as long.
+    { name: 'a maze with half its walls gone', routes: 1 as const, openWalls: 0.5 },
+    { name: 'an empty hall', routes: 1 as const, openWalls: 1 },
+  ])('are those the search comes to first, in $name', ({ routes, openWalls }) => {
+    const rng = createRng(`nearest ${routes} ${openWalls}`);
+    for (let i = 0; i < 20; i++) {
+      const { maze } = buildSeededRoutes(`nearest-${i}`, MAZE_SIZE_PRESETS.small, routes);
+      for (let cell = 0; cell < maze.walls.length; cell++) {
+        for (const dir of [E, S] as const) {
+          if (neighborIndex(maze, cell, dir) === -1 || rng.next() >= openWalls) continue;
+          carveWall(maze, cell % maze.width, Math.floor(cell / maze.width), dir);
+        }
+      }
+      const search = new DriveSearch(maze.walls, maze.width);
+      for (let ask = 0; ask < 20; ask++) {
+        const marks = Uint8Array.from(maze.walls, () => (rng.nextInt(12) === 0 ? 1 : 0));
+        const cell = rng.nextInt(maze.walls.length);
+        const waysIn = [0, 1, 2, 3].filter((d) => (maze.walls[cell] & (1 << (d ^ 2))) === 0);
+        const mouse: MousePlace = { cell, side: ask % 5 === 0 ? null : rng.pick(waysIn) };
+        const most = 1 + rng.nextInt(16);
+        const expected = plainNearest(search, mouse, marks, most);
+        const places = search.nearestMarked(mouse, marks, most);
+        expect(places.map((place) => ({ place, seconds: search.seconds[place], cells: search.cellsTo(place) }))).toEqual(expected);
+      }
+    }
   });
 });

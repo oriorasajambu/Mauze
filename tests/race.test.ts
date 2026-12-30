@@ -256,3 +256,31 @@ describe('The map of a racing mouse', () => {
     expect(choicesWithRoute).toBeGreaterThan(0);
   });
 });
+
+describe('The hopeful distances of a racing mouse', () => {
+  it('are complete as soon as it knows a way to the exit, also when that look showed no new wall', () => {
+    let withoutNewWalls = 0;
+    for (let i = 0; i < 150; i++) {
+      const { maze, start, exit } = buildSeededRoutes(`put-off-${i}`, MAZE_SIZE_PRESETS.small, 1);
+      const map = new RaceMap(maze, start, exit);
+      // @ts-expect-error It keeps these two to itself.
+      const inside: { knownWalls: Uint8Array; hopefulToExit: { steps: Int32Array } } = map;
+      const offsets = [-maze.width, 1, maze.width, -1];
+      const mouse: { cell: number; side: number | null } = { cell: start, side: null };
+      map.look(mouse);
+      while (!map.exitFound) {
+        for (const next of map.cellsTo(chooseCloseFirst(map.lookoutsWorthTrying(mouse), map).lookout)) {
+          mouse.side = offsets.indexOf(next - mouse.cell);
+          mouse.cell = next;
+          const before = inside.knownWalls.join();
+          const sawNew = map.look(mouse);
+          if (map.exitFound && inside.knownWalls.join() === before) withoutNewWalls++;
+          if (sawNew) break;
+        }
+      }
+      const hopeful: MazeGrid = { ...maze, walls: inside.knownWalls };
+      expect(Array.from(inside.hopefulToExit.steps)).toEqual(Array.from(computeBfsDistances(hopeful, exit).distances));
+    }
+    expect(withoutNewWalls).toBeGreaterThan(0);
+  });
+});
