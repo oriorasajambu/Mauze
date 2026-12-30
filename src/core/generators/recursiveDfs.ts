@@ -3,35 +3,12 @@ import {
   ALL_WALLS,
   DIRECTIONS,
   type DirectionBit,
-  type MazeGrid,
   carveWall,
   createMazeGrid,
   neighborIndex,
   toCoords,
 } from '../maze';
-import type { Rng } from '../rng';
-
-export interface GeneratorContext {
-  width: number;
-  height: number;
-  rng: Rng;
-  startIndex?: number;
-}
-
-export interface GenerationOutput {
-  generatorId: string;
-  generatorName: string;
-  maze: MazeGrid;
-  events: CarveEvent[];
-  generationTimeMs: number;
-}
-
-export interface MazeGeneratorPlugin {
-  readonly id: string;
-  readonly name: string;
-  readonly description: string;
-  generate(ctx: GeneratorContext): GenerationOutput;
-}
+import { type GenerationOutput, type GeneratorContext, type MazeGeneratorPlugin, pickOrigin } from './generator';
 
 interface UnvisitedCandidate {
   dir: DirectionBit;
@@ -45,7 +22,7 @@ interface UnvisitedCandidate {
 export const recursiveDfsGenerator: MazeGeneratorPlugin = {
   id: 'recursive-dfs',
   name: 'Recursive Backtracking (DFS)',
-  description: 'Carves long, winding corridors using randomized depth-first search with backtracking.',
+  description: 'Walks at random until it is stuck, then goes back to the last place with a way on. Makes long routes.',
 
   generate(ctx: GeneratorContext): GenerationOutput {
     const { width, height, rng } = ctx;
@@ -57,11 +34,7 @@ export const recursiveDfsGenerator: MazeGeneratorPlugin = {
     const stack = new Int32Array(total);
     const events: CarveEvent[] = [];
 
-    const origin =
-      ctx.startIndex !== undefined && ctx.startIndex >= 0 && ctx.startIndex < total
-        ? ctx.startIndex
-        : rng.nextInt(total);
-
+    const origin = pickOrigin(ctx);
     let top = 0;
     visited[origin] = 1;
     stack[top++] = origin;

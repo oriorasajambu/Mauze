@@ -1,9 +1,6 @@
-import {
-  type GenerationOutput,
-  type GeneratorContext,
-  type MazeGeneratorPlugin,
-  recursiveDfsGenerator,
-} from './recursiveDfs';
+import type { GenerationOutput, GeneratorContext, MazeGeneratorPlugin } from './generator';
+import { huntAndKillGenerator } from './huntAndKill';
+import { recursiveDfsGenerator } from './recursiveDfs';
 
 export type { GenerationOutput, GeneratorContext, MazeGeneratorPlugin };
 
@@ -13,6 +10,7 @@ const GENERATOR_ALIASES: Record<string, string> = {
   dfs: recursiveDfsGenerator.id,
   'recursive-dfs': recursiveDfsGenerator.id,
   recursivedfs: recursiveDfsGenerator.id,
+  huntandkill: huntAndKillGenerator.id,
 };
 
 class GeneratorRegistry {
@@ -51,3 +49,4 @@ class GeneratorRegistry {
 
 export const generatorRegistry = new GeneratorRegistry();
 generatorRegistry.register(recursiveDfsGenerator);
+generatorRegistry.register(huntAndKillGenerator);

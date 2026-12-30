@@ -396,6 +396,52 @@ describe('Choosing the number of routes in the app', () => {
   });
 });
 
+describe('Choosing the maze algorithm in the app', () => {
+  const menu = () => $<HTMLSelectElement>('#mz-gen-select');
+  const about = () => $('#mz-gen-description').textContent;
+  const lengths = () => $('#mz-optimal-len').textContent;
+  const link = (gen: string, routes = '') => `#seed=algorithm&size=small&gen=${gen}${routes}&solverA=astar&solverB=bfs`;
+
+  function lengthsOf(generatorId: string, routes: RouteCount = 1): string {
+    const { routeLengths } = buildSeededRoutes('algorithm', MAZE_SIZE_PRESETS.small, routes, generatorId);
+    return `${routeLengths.join(' · ')} steps`;
+  }
+
+  it('offers both, says what each one does, and builds the maze again when one is picked', async () => {
+    await openApp(link('recursive-dfs'));
+    expect([...menu().options].map(({ textContent }) => textContent)).toEqual(['Recursive Backtracking (DFS)', 'Hunt-and-Kill']);
+    expect(about()).toContain('Makes long routes.');
+    expect(lengths()).toBe(lengthsOf('recursive-dfs'));
+
+    pick('#mz-gen-select', 'hunt-and-kill');
+    expect(window.location.hash).toBe(link('hunt-and-kill'));
+    expect(about()).toContain('Makes shorter routes.');
+    expect(lengths()).toBe(lengthsOf('hunt-and-kill'));
+
+    pick('#mz-gen-select', 'recursive-dfs');
+    expect(window.location.hash).toBe(link('recursive-dfs'));
+    expect(lengths()).toBe(lengthsOf('recursive-dfs'));
+  });
+
+  it('opens a shared link with it and several routes, and keeps it for a new maze', async () => {
+    await openApp(link('hunt-and-kill', '&routes=4'));
+    expect(menu().value).toBe('hunt-and-kill');
+    expect(lengths()).toBe(lengthsOf('hunt-and-kill', 4));
+    $('#mz-skip-end').click();
+    expect([statusA(), $('#mz-m-status-b').textContent]).toEqual(['Solved', 'Solved']);
+    $('#mz-new-maze').click();
+    expect(menu().value).toBe('hunt-and-kill');
+    expect(window.location.hash).toContain('gen=hunt-and-kill&routes=4');
+  });
+
+  it('follows the algorithm of an imported run', async () => {
+    await openApp(link('hunt-and-kill'));
+    chooseFile('#mz-import-input', new File([recordedRun()], 'run.json', { type: 'application/json' }));
+    await vi.waitFor(() => expect(menu().value).toBe('recursive-dfs'));
+    expect(about()).toContain('Makes long routes.');
+  });
+});
+
 describe('Mouse POV in the app', () => {
   const povCheckbox = () => $<HTMLInputElement>('#mz-pov');
   const isVisible = (selector: string) => !$(selector).classList.contains('hidden');
