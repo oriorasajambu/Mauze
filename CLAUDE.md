@@ -77,6 +77,8 @@ starts, the page solves the maze itself.
   `training/__pycache__` first: Numba does not notice changes to functions imported from another file.
 - **Mouse POV is only for the person watching.** The runner marks what each mouse has seen (`src/core/sight.ts`) from the
   recorded run, and the drawing hides the rest. No solver may read those marks, and share links and exports leave them out.
+- **Times come from the recorded walk**, by the rules in `src/core/driving.ts`. The runner and the export both call `timeRun`,
+  so a run from an old file has times too. Changing a rule changes every score, so change the table in the README with it.
 - **Solver and generator ids are public.** Links and exported runs contain them. `mauze-ai` means Axion for good.
 - **Changing the shape of an exported run** means raising `RUN_SCHEMA_VERSION`, and still reading every older version. Exports never contain model
   weights.

@@ -14,8 +14,8 @@ Everything runs on the page. There is no server, and nothing you upload leaves y
 - **Choose 1, 2 or 3 routes to the exit.** Each one has its own length and color. See [below](#several-routes).
 - **Race two mice, or send one alone.** The built-in solvers are A\* (Manhattan distance),
   breadth-first search (BFS) and [Mauze AI](#mauze-ai).
-- **Compare them live:** steps taken, cells explored, backtracks, optimal ratio, route taken and solve time. For a mouse
-  that explores first, the search and the fast run are counted apart.
+- **Compare them live:** steps taken, the time a robot would take in a real maze, cells explored, backtracks, optimal
+  ratio, route taken and solve time. For a mouse that explores first, the search and the fast run are counted apart.
 - **See the maze as a mouse does:** tick Mouse POV, and the cells that mouse hasn't seen go dark. With two mice, pick
   the one to watch. Axion, Baryon and Cypher see a square around themselves, drawn as a colored frame. Dexis, A\* and
   BFS only know the cells they have explored. The mice run exactly the same either way.
@@ -43,6 +43,26 @@ The start is a random cell. With one route, the exit is a dead end among the 10%
 *Optimal ratio* is the shortest route divided by the steps taken, so 100% means no wasted steps. A\* and
 BFS search by jumping between branches, and their step count covers the whole search and not only the final
 route. An AI mouse walks every step, including the way back out of a dead end.
+
+*Search Time* and *Run Time* are what the walk would take a robot in a real contest maze. *Solve Time* is something else:
+how long your device computed.
+
+- **Search Time** is everything a mouse walks before it knows the way. Axion, Baryon and Cypher walk to the exit once, so
+  that is all they have. A\* and BFS have none, because their search jumps between branches.
+- **Run Time** is one run from the start to the exit on the way the mouse found: Dexis's fast run, or the route of A\* or
+  BFS.
+
+The rules are simple ones in the spirit of a Micromouse contest, not a simulated robot, so take the seconds as a way to
+compare mice:
+
+| Rule | Value |
+| --- | --- |
+| A cell | 18 cm, as in a contest maze |
+| Speed in a turn, in the middle of a cell | 1.8 m/s, as in [this example](https://micromouseonline.com/2019/06/29/time-taken-to-run-a-straight/) |
+| Speeding up and braking on a straight | 18 m/s², from the same example |
+| Top speed | 5 m/s |
+| Entering a cell for the first time | 0.3 s extra, to look around |
+| Turning round | 0.3 s extra |
 
 ### Several routes
 

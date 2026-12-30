@@ -1,3 +1,4 @@
+import { type DriveTimes, timeRun } from '../core/driving';
 import type { CarveEvent, SolveEvent } from '../core/events';
 import {
   ALL_WALLS,
@@ -12,10 +13,11 @@ import type { SolverMetrics, SolverRunOutput } from '../core/solvers/registry';
 
 /**
  * Version 2 added `routeLengths`, and a file of version 1 always has one route. Version 3 added what a mouse that
- * searches first and then runs records: the `leg` of each move and the `legSteps` metric. Older files can still be read.
+ * searches first and then runs records: the `leg` of each move and the `legSteps` metric. Version 4 added `times`. Older
+ * files can still be read.
  */
-export const RUN_SCHEMA_VERSION = 3 as const;
-const READABLE_VERSIONS: readonly unknown[] = [1, 2, RUN_SCHEMA_VERSION];
+export const RUN_SCHEMA_VERSION = 4 as const;
+const READABLE_VERSIONS: readonly unknown[] = [1, 2, 3, RUN_SCHEMA_VERSION];
 
 export interface CellCoordRecord {
   index: number;
@@ -31,6 +33,8 @@ export interface ExportedSolverBundle {
   events: SolveEvent[];
   finalPath: number[];
   metrics: SolverMetrics;
+  /** For readers of the file. The app works them out from the walk again, so every older run has times as well. */
+  times?: DriveTimes;
 }
 
 export interface ExportedDebugRun {
@@ -129,6 +133,7 @@ function toSolverBundle(
   run: SolverRunOutput,
   config?: Record<string, number | string | boolean>,
 ): ExportedSolverBundle {
+  const { search, run: fastRun } = timeRun(run);
   return {
     id: run.solverId,
     name: run.solverName,
@@ -137,6 +142,7 @@ function toSolverBundle(
     events: run.events,
     finalPath: run.finalPath,
     metrics: { ...run.metrics },
+    times: { search, run: fastRun },
   };
 }
 

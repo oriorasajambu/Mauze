@@ -70,6 +70,17 @@ function formatMs(ms: number): string {
   return `${ms.toFixed(1)} ms`;
 }
 
+/** Such as "9.99 s", "2 min 45 s" or "1 h 05 min", and a dash for a time that a mouse doesn't have */
+function formatDriveTime(seconds: number | null): string {
+  if (seconds === null) return '—';
+  if (seconds < 59.995) return `${seconds.toFixed(2)} s`;
+  const whole = Math.round(seconds);
+  const twoDigits = (value: number) => String(value).padStart(2, '0');
+  if (whole < 3600) return `${Math.floor(whole / 60)} min ${twoDigits(whole % 60)} s`;
+  const minutes = Math.round(seconds / 60);
+  return `${Math.floor(minutes / 60)} h ${twoDigits(minutes % 60)} min`;
+}
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -179,6 +190,8 @@ export class Controls {
   private readonly legStepsRows: readonly HTMLElement[];
   private readonly metricSearch: Record<MouseTrackState['slot'], HTMLElement>;
   private readonly metricFastRun: Record<MouseTrackState['slot'], HTMLElement>;
+  private readonly metricSearchTime: Record<MouseTrackState['slot'], HTMLElement>;
+  private readonly metricRunTime: Record<MouseTrackState['slot'], HTMLElement>;
   private readonly metricExploredA: HTMLElement;
   private readonly metricExploredB: HTMLElement;
   private readonly metricBacktrackA: HTMLElement;
@@ -505,6 +518,16 @@ export class Controls {
                     <td id="mz-m-fast-run-b" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
                   </tr>
                   <tr>
+                    <td class="py-1.5 px-2.5 font-sans text-slate-300" title="What a robot would take in a real maze to find its way, walk back included">Search Time</td>
+                    <td id="mz-m-search-time-a" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
+                    <td id="mz-m-search-time-b" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
+                  </tr>
+                  <tr>
+                    <td class="py-1.5 px-2.5 font-sans text-slate-300" title="What a robot would take in a real maze from Start to Exit, once it knows the way">Run Time</td>
+                    <td id="mz-m-run-time-a" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
+                    <td id="mz-m-run-time-b" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
+                  </tr>
+                  <tr>
                     <td class="py-1.5 px-2.5 font-sans text-slate-300">Cells Explored</td>
                     <td id="mz-m-exp-a" class="py-1.5 px-2.5 text-right text-slate-100">0</td>
                     <td id="mz-m-exp-b" class="py-1.5 px-2.5 text-right text-slate-100">0</td>
@@ -525,7 +548,7 @@ export class Controls {
                     <td id="mz-m-route-b" class="py-1.5 px-2.5 text-right text-slate-100">—</td>
                   </tr>
                   <tr>
-                    <td class="py-1.5 px-2.5 font-sans text-slate-300">Solve Time</td>
+                    <td class="py-1.5 px-2.5 font-sans text-slate-300" title="How long this device computed">Solve Time</td>
                     <td id="mz-m-time-a" class="py-1.5 px-2.5 text-right text-slate-100">0.00 ms</td>
                     <td id="mz-m-time-b" class="py-1.5 px-2.5 text-right text-slate-100">0.00 ms</td>
                   </tr>
@@ -775,6 +798,14 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.metricFastRun = {
       A: root.querySelector('#mz-m-fast-run-a') as HTMLElement,
       B: root.querySelector('#mz-m-fast-run-b') as HTMLElement,
+    };
+    this.metricSearchTime = {
+      A: root.querySelector('#mz-m-search-time-a') as HTMLElement,
+      B: root.querySelector('#mz-m-search-time-b') as HTMLElement,
+    };
+    this.metricRunTime = {
+      A: root.querySelector('#mz-m-run-time-a') as HTMLElement,
+      B: root.querySelector('#mz-m-run-time-b') as HTMLElement,
     };
     this.metricExploredA = root.querySelector('#mz-m-exp-a') as HTMLElement;
     this.metricExploredB = root.querySelector('#mz-m-exp-b') as HTMLElement;
@@ -1332,7 +1363,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       this.metricTimeB.textContent = formatMs(mB.solveTimeMs);
       this.setColumnMuted(false);
 
-      this.applyWinnerHighlights(phase === 'finished' ? mA : null, phase === 'finished' ? mB : null);
+      this.applyWinnerHighlights(phase === 'finished' ? trackA : null, phase === 'finished' ? trackB : null);
     } else {
       this.metricStatusB.textContent = '—';
       this.metricStatusB.className = 'py-1.5 px-2.5 text-right text-slate-500';
@@ -1350,6 +1381,8 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     for (const row of this.legStepsRows) row.classList.toggle('hidden', !isSearchShown);
     this.showLegSteps('A', trackA);
     this.showLegSteps('B', trackB);
+    this.showDriveTimes('A', trackA);
+    this.showDriveTimes('B', trackB);
 
     // Update live per-step AI logits strip if active
     const logitsA = this.formatLogits(trackA);
@@ -1366,6 +1399,11 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     const { search, fastRun } = track ? splitSteps(track.liveMetrics) : { search: null, fastRun: null };
     this.metricSearch[slot].textContent = search?.toLocaleString() ?? '—';
     this.metricFastRun[slot].textContent = fastRun?.toLocaleString() ?? '—';
+  }
+
+  private showDriveTimes(slot: MouseTrackState['slot'], track: MouseTrackState | null): void {
+    this.metricSearchTime[slot].textContent = formatDriveTime(track?.liveTimes.search ?? null);
+    this.metricRunTime[slot].textContent = formatDriveTime(track?.liveTimes.run ?? null);
   }
 
   private showLogitsRow(row: HTMLElement, values: HTMLElement, text: string | null): void {
@@ -1395,6 +1433,8 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       this.metricStepsB,
       this.metricSearch.B,
       this.metricFastRun.B,
+      this.metricSearchTime.B,
+      this.metricRunTime.B,
       this.metricExploredB,
       this.metricBacktrackB,
       this.metricRatioB,
@@ -1407,12 +1447,19 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     }
   }
 
-  private applyWinnerHighlights(mA: SolverMetrics | null, mB: SolverMetrics | null): void {
+  private applyWinnerHighlights(trackA: MouseTrackState | null, trackB: MouseTrackState | null): void {
+    const mA = trackA?.liveMetrics;
+    const mB = trackB?.liveMetrics;
+    const timesA = trackA?.liveTimes;
+    const timesB = trackB?.liveTimes;
     const legsA = mA && splitSteps(mA);
     const legsB = mB && splitSteps(mB);
-    const pairs: Array<[HTMLElement, HTMLElement, number, number, 'min' | 'max']> = [
+    // Null for a score that a mouse doesn't have. Nobody wins that row.
+    const pairs: Array<[HTMLElement, HTMLElement, number | null, number | null, 'min' | 'max']> = [
       [this.metricStepsA, this.metricStepsB, mA?.stepsTaken ?? 0, mB?.stepsTaken ?? 0, 'min'],
       [this.metricSearch.A, this.metricSearch.B, legsA?.search ?? 0, legsB?.search ?? 0, 'min'],
+      [this.metricSearchTime.A, this.metricSearchTime.B, timesA?.search ?? null, timesB?.search ?? null, 'min'],
+      [this.metricRunTime.A, this.metricRunTime.B, timesA?.run ?? null, timesB?.run ?? null, 'min'],
       [this.metricExploredA, this.metricExploredB, mA?.cellsExplored ?? 0, mB?.cellsExplored ?? 0, 'min'],
       [this.metricBacktrackA, this.metricBacktrackB, mA?.backtrackCount ?? 0, mB?.backtrackCount ?? 0, 'min'],
       [this.metricRatioA, this.metricRatioB, mA?.optimalPathRatio ?? 0, mB?.optimalPathRatio ?? 0, 'max'],
@@ -1422,7 +1469,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     for (const [elA, elB, valA, valB, mode] of pairs) {
       elA.classList.remove('text-emerald-300', 'font-semibold');
       elB.classList.remove('text-emerald-300', 'font-semibold');
-      if (!mA || !mB) continue;
+      if (!mA || !mB || valA === null || valB === null) continue;
 
       // An unsolved run never beats a solved run on step/exploration counts
       if (mA.solved && !mB.solved) {
