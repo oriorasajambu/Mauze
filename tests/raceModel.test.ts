@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildSeededRoutes } from '../scripts/seededMaze';
 import { LOOKOUT_DIM, MAUZE_AI_V5 } from '../src/core/ai/contract';
@@ -14,6 +15,7 @@ import { createRng } from '../src/core/rng';
 import { ROUTE_COUNTS } from '../src/core/routes';
 import { createRaceSolverPlugin } from '../src/core/solvers/raceSolver';
 import { createSafetensorsSolverPlugin } from '../src/core/solvers/safetensorsSolver';
+import { createDebugRunExport, parseDebugRunJson, serializeDebugRun } from '../src/ui/exportRun';
 
 /** One linear layer: the score is the sum of the inputs, each times its weight. */
 function modelWith(weights: Record<number, number>) {
@@ -62,6 +64,36 @@ describe('A mauze-ai-v5 model', () => {
     // With a single lookout there is nothing to ask the model.
     for (const { openings, score } of choices) expect(score === undefined).toBe(openings === 1);
     expect(Math.max(...choices.map(({ openings }) => openings))).toBeLessThanOrEqual(MOST_LOOKOUTS);
+  });
+
+  it('comes back from an exported run with the same times', () => {
+    const input = buildSeededRoutes('race-export', MAZE_SIZE_PRESETS.small, 4);
+    const run = modelWith({ 0: 1 }).solve(input);
+    const exported = createDebugRunExport({
+      seed: 'race-export',
+      sizePreset: 'small',
+      generatorId: 'recursive-dfs',
+      generatorName: 'DFS',
+      maze: input.maze,
+      startIndex: input.start,
+      exitIndex: input.exit,
+      shortestPathLength: input.shortestPathLength,
+      routeLengths: input.routeLengths,
+      solverA: run,
+      solverB: null,
+    });
+    const { solverA } = parseDebugRunJson(serializeDebugRun(exported));
+    expect(solverA).toEqual(run);
+    expect(timeRun(solverA)).toEqual(timeRun(run));
+  });
+
+  it('leaves the times of a run from before it as they were', () => {
+    // Exported by the app before version 5, with a run of Dexis.
+    const file = readFileSync('tests/fixtures/runVersion4.json', 'utf8');
+    const { schemaVersion, solvers } = JSON.parse(file);
+    expect(schemaVersion).toBe(4);
+    const { search, run } = timeRun(parseDebugRunJson(file).solverA);
+    expect({ search, run }).toEqual(solvers.solverA.times);
   });
 });
 
