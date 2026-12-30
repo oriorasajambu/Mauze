@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 import { compileMauzeAiModel } from '../src/core/ai/inference';
 import { parseSafetensors } from '../src/core/ai/safetensors';
 import { buildSampleSafetensorsBytes } from '../src/core/ai/sampleModel';
+import { type DriveTimes, timeRun } from '../src/core/driving';
 import { MAZE_SIZE_PRESETS } from '../src/core/maze';
 import { BUILT_IN_MODELS } from '../src/core/solvers/builtInSolver';
 import { type MazeSolverPlugin, type SolverRunOutput, solverRegistry } from '../src/core/solvers/registry';
@@ -49,6 +50,8 @@ const contenders = [
   { label: 'BFS', plugin: solverRegistry.get('bfs') },
 ];
 
+type ScoredRun = SolverRunOutput & { times: DriveTimes };
+
 const whole = (value: number) => Math.round(value).toLocaleString('en-US');
 
 /** The steps of the search and of the fast run, for a mouse that makes both. Any other mouse makes a single run. */
@@ -58,7 +61,15 @@ function legCells(solved: SolverRunOutput[]): string[] {
   return [mean(legs.map((leg) => leg.explore + leg.return)), mean(legs.map((leg) => leg.run))].map(whole);
 }
 
-function summarise(label: string, runs: SolverRunOutput[], tookFastest: number, hasSearcher: boolean): string {
+/** What the walk would take in a real maze, on average */
+function timeCells(solved: ScoredRun[]): string[] {
+  return (['search', 'run'] as const).map((leg) => {
+    const seconds = solved.flatMap(({ times }) => times[leg] ?? []);
+    return seconds.length === 0 ? '—' : `${mean(seconds).toFixed(1)} s`;
+  });
+}
+
+function summarise(label: string, runs: ScoredRun[], tookShortest: number, hasSearcher: boolean): string {
   const solved = runs.filter((run) => run.metrics.solved);
   const stoppedBy = (reason: string) =>
     runs.filter((run) => run.modelMeta?.terminationReason === reason).length;
@@ -69,9 +80,10 @@ function summarise(label: string, runs: SolverRunOutput[], tookFastest: number, 
     String(stoppedBy('step-limit')),
     solved.length > 0 ? whole(mean(solved.map((run) => run.metrics.stepsTaken))) : 'none',
     ...(hasSearcher ? legCells(solved) : []),
+    ...timeCells(solved),
     whole(mean(runs.map((run) => run.metrics.cellsExplored))),
     `${(100 * mean(runs.map((run) => run.metrics.optimalPathRatio))).toFixed(1)}%`,
-    ...(routes === 1 ? [] : [`${((100 * tookFastest) / runs.length).toFixed(1)}%`]),
+    ...(routes === 1 ? [] : [`${((100 * tookShortest) / runs.length).toFixed(1)}%`]),
     `${mean(runs.map((run) => run.metrics.solveTimeMs)).toFixed(1)} ms`,
   ];
   return `| ${cells.join(' | ')} |`;
@@ -84,15 +96,17 @@ const columnsFor = (hasSearcher: boolean) => [
   'Stopped by step cap',
   'Steps when solved',
   ...(hasSearcher ? ['Search steps', 'Fast run steps'] : []),
+  'Search time',
+  'Run time',
   'Cells explored',
   'Optimal ratio',
-  ...(routes === 1 ? [] : ['Took the fastest route']),
+  ...(routes === 1 ? [] : ['Took the shortest route']),
   'Solve time',
 ];
 const sections: string[] = [];
 for (const preset of Object.values(MAZE_SIZE_PRESETS)) {
-  const runs = contenders.map((): SolverRunOutput[] => []);
-  const tookFastest = contenders.map(() => 0);
+  const runs = contenders.map((): ScoredRun[] => []);
+  const tookShortest = contenders.map(() => 0);
   const lengths: number[][] = [];
 
   for (let i = 0; i < mazeCount; i++) {
@@ -101,9 +115,10 @@ for (const preset of Object.values(MAZE_SIZE_PRESETS)) {
     lengths.push(routeLengths);
 
     contenders.forEach(({ plugin }, c) => {
-      const { metrics, modelMeta, finalPath, ...run } = plugin.solve(input);
-      if (routeTaken(finalPath, routeLengths) === 1) tookFastest[c]++;
-      runs[c].push({ ...run, metrics, modelMeta, events: [], finalPath: [] });
+      const run = plugin.solve(input);
+      const { search, run: fastRun } = timeRun(run);
+      if (routeTaken(run.finalPath, routeLengths) === 1) tookShortest[c]++;
+      runs[c].push({ ...run, times: { search, run: fastRun }, events: [], finalPath: [] });
     });
   }
 
@@ -119,7 +134,7 @@ for (const preset of Object.values(MAZE_SIZE_PRESETS)) {
       '',
       `| ${columns.join(' | ')} |`,
       `|${' --- |'.repeat(columns.length)}`,
-      ...contenders.map(({ label }, c) => summarise(label, runs[c], tookFastest[c], hasSearcher)),
+      ...contenders.map(({ label }, c) => summarise(label, runs[c], tookShortest[c], hasSearcher)),
     ].join('\n'),
   );
   console.log(`${sections.at(-1)}\n`);
@@ -138,10 +153,13 @@ An AI mouse sees only the cells around it, 7×7 for Axion and the demo model and
 It walks every step, dead ends and the way back out included. Cypher has Baryon's network, and it also remembers
 every cell it has seen: a fixed rule keeps it out of branches that provably don't hold the exit.
 
-Dexis plays yet another game. It sees only the walls of its own cell, explores until it has proven the shortest route,
-walks back to the start and runs that route. "Steps when solved" counts all three. "Search steps" is exploring plus the
-walk back, and "Fast run steps" is the run alone. The mouse to compare its search with is flood fill, which is not in the
-app: [NOTES.md](NOTES.md) has that comparison.
+Dexis and Echelon play yet another game. They explore until they have proven the best route, walk back to the start and
+run it. Dexis sees only the walls of its own cell and goes for the shortest route. Echelon also sees ahead, cuts corners
+and goes for the quickest one. "Steps when solved" counts all three. "Search steps" is exploring plus the
+walk back, and "Fast run steps" is the run alone. The mice to compare their search with are not in the
+app: [NOTES.md](NOTES.md) has those comparisons.
+
+"Search time" and "Run time" are what the walk would take a robot in a real maze. The README says how they are worked out.
 
 "Optimal ratio" compares each mouse's effort with the shortest route, not the route it ends up drawing. An
 unsolved maze counts as a ratio of 0. Solve time depends on the machine.
@@ -149,10 +167,10 @@ unsolved maze counts as a ratio of 0. Solve time depends on the machine.
       : `# Mauze AI results with ${routes} routes to the exit
 
 Written by \`npm run benchmark -- --routes ${routes}\`. [RESULTS.md](RESULTS.md) says how to read the numbers. The mazes have the
-same seeds as there, with walls opened until ${routes} routes lead to the exit. Only Dexis was trained on such mazes.
+same seeds as there, with walls opened until ${routes} routes lead to the exit. Only Dexis and Echelon were trained on such mazes.
 
-"Optimal ratio" compares with the fastest route. The routes of a maze are listed by length, averaged over the mazes.
-A mouse that didn't reach the exit counts as one that didn't take the fastest route.
+"Optimal ratio" compares with the shortest route. The routes of a maze are listed by length, averaged over the mazes.
+A mouse that didn't reach the exit counts as one that didn't take the shortest route.
 `;
   await writeFile(resultsFile, `${intro}\n${sections.join('\n\n')}\n`);
   console.log(`Wrote ${resultsFile}`);

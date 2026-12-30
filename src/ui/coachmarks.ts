@@ -81,7 +81,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     mobilePlacement: 'bottom',
     title: 'Mouse POV',
     body: 'Tick Mouse POV to see the maze the way one mouse knows it. Cells it hasn’t seen go dark. With two mice, pick Mouse A or Mouse B to watch. The mice run exactly the same either way.',
-    note: 'The colored frame is what an AI mouse sees right now. A* and BFS only know the cells they have explored.',
+    note: 'The colored frame or lines are what an AI mouse sees right now. A* and BFS only know the cells they have explored.',
     addedIn: 2,
   },
   {
@@ -106,7 +106,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'right',
     mobilePlacement: 'top',
     title: 'Live Telemetry',
-    body: 'Compare status, steps taken, cells explored, backtracks, optimal ratio, and solve time against the shortest path. With several routes to the exit, see which one each mouse took. Dexis explores first and then runs, so its search and its fast run get rows of their own. Search Time and Run Time are what the walk would take a robot in a real maze.',
+    body: 'Compare status, steps taken, cells explored, backtracks, optimal ratio, and solve time against the shortest path. With several routes to the exit, see which one each mouse took. Dexis and Echelon explore first and then run, so their search and their fast run get rows of their own. Search Time and Run Time are what the walk would take a robot in a real maze.',
     note: 'When an AI mouse takes a step, a live panel with its scores appears inside this card.',
   },
   {
@@ -123,7 +123,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'bottom',
     mobilePlacement: 'bottom',
     title: 'AI Contract',
-    body: 'Inspect the frozen mauze-ai-v1 (257 inputs) and mauze-ai-v2 (617 inputs) tensor specs, what v3 and v4 do differently, PyTorch export snippets, and a built-in demo .safetensors model you can load or download.',
+    body: 'Inspect the frozen mauze-ai-v1 (257 inputs) and mauze-ai-v2 (617 inputs) tensor specs, what v3 to v5 do differently, PyTorch export snippets, and a built-in demo .safetensors model you can load or download.',
   },
   {
     id: 'data-actions',
