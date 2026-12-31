@@ -153,12 +153,12 @@ An AI mouse sees only the cells around it, 7×7 for Axion and the demo model and
 It walks every step, dead ends and the way back out included. Cypher has Baryon's network, and it also remembers
 every cell it has seen: a fixed rule keeps it out of branches that provably don't hold the exit.
 
-Dexis, Echelon and Fluxion play yet another game. They explore until they have proven the best route, walk back to the
+Dexis, Echelon, Fluxion and Genos play yet another game. They explore until they have proven the best route, walk back to the
 start and run it. Dexis sees only the walls of its own cell and goes for the shortest route. Echelon also sees ahead, cuts
 corners and goes for the quickest one. Fluxion is Echelon with another order of looking: it goes back through the exit's
-other way in first. "Steps when solved" counts all three parts. "Search steps" is exploring plus the walk back, and "Fast run
-steps" is the run alone. The mice to compare their search with are not in the app: [NOTES.md](NOTES.md) has those
-comparisons.
+other way in first. Genos is Echelon with other weights on Small and Medium. "Steps when solved" counts all three parts.
+"Search steps" is exploring plus the walk back, and "Fast run steps" is the run alone. The mice to compare their search with
+are not in the app: [NOTES.md](NOTES.md) has those comparisons.
 
 "Search time" and "Run time" are what the walk would take a robot in a real maze. The README says how they are worked out.
 
@@ -168,7 +168,7 @@ unsolved maze counts as a ratio of 0. Solve time depends on the machine.
       : `# Mauze AI results with ${routes} routes to the exit
 
 Written by \`npm run benchmark -- --routes ${routes}\`. [RESULTS.md](RESULTS.md) says how to read the numbers. The mazes have the
-same seeds as there, with walls opened until ${routes} routes lead to the exit. Only Dexis and Echelon were trained on such mazes.
+same seeds as there, with walls opened until ${routes} routes lead to the exit. Only Dexis, Echelon and Genos were trained on such mazes.
 
 "Optimal ratio" compares with the shortest route. The routes of a maze are listed by length, averaged over the mazes.
 A mouse that didn't reach the exit counts as one that didn't take the shortest route.

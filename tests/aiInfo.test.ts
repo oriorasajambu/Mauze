@@ -45,7 +45,7 @@ describe('The AI pop-up', () => {
       section.querySelector('p')?.textContent,
     ]);
     expect(entries).toEqual(aiSolvers.map(({ shortName, description }) => [shortName, description]));
-    expect(entries.map(([name]) => name)).toEqual(['Axion', 'Baryon', 'Cypher', 'Dexis', 'Echelon', 'Fluxion']);
+    expect(entries.map(([name]) => name)).toEqual(['Axion', 'Baryon', 'Cypher', 'Dexis', 'Echelon', 'Fluxion', 'Genos']);
   });
 
   // A narrow phone fits about 50 characters on a line.

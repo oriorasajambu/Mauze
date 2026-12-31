@@ -253,7 +253,7 @@ export class Controls {
             </div>
             <h1 class="text-base font-bold tracking-wider text-slate-100">MAUZE</h1>
             <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30">
-              v8 Mauze AI
+              v9 Mauze AI
             </span>
           </div>
           <span id="mz-summary-badge" class="hidden sm:inline-flex items-center text-xs text-slate-400 bg-slate-800/70 border border-slate-700/70 px-2.5 py-0.5 rounded-md font-mono">

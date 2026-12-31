@@ -62,6 +62,14 @@ export const BUILT_IN_MODELS: readonly BuiltInModel[] = [
     description:
       "Plays like Echelon, but questions its own path. It tries the finish's other way in backward, compares the two, then looks for shortcuts on the first path. It thinks out loud and runs the quickest path.",
   },
+  {
+    solverId: 'mauze-ai-genos',
+    codename: 'Genos',
+    name: 'Mauze AI (Genos)',
+    filename: 'mauze-ai-genos.safetensors',
+    description:
+      'Echelon with habits for each part of its search: one to find the exit, others to prove which path is quickest. On Small and Medium that saves a little time. On larger mazes it plays exactly like Echelon.',
+  },
 ];
 
 /** A solver whose weights are fetched the first time someone picks it. */
