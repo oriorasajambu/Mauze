@@ -1,6 +1,6 @@
 export const COACHMARKS_STORAGE_KEY = 'mauze:coachmarks';
 /** Raise it together with the `addedIn` of a new step. People who finished an older tour then see only that step, once. */
-export const COACHMARKS_VERSION = 3;
+export const COACHMARKS_VERSION = 4;
 
 export type CoachmarksStatus = 'completed' | 'skipped';
 
@@ -93,6 +93,16 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     body: 'Tick Mouse POV to see the maze the way one mouse knows it. Cells it hasn’t seen go dark. With two mice, pick Mouse A or Mouse B to watch. The mice run exactly the same either way.',
     note: 'The colored frame or lines are what an AI mouse sees right now. A* and BFS only know the cells they have explored.',
     addedIn: 2,
+  },
+  {
+    id: 'follow-mouse',
+    targetSelector: '#mz-follow-toggle',
+    preferredPlacement: 'right',
+    mobilePlacement: 'bottom',
+    title: 'Follow Mouse',
+    body: 'Tick Follow Mouse to zoom in on one mouse and glide along with it at 1x speed. With two mice, pick Mouse A or Mouse B. Drag the maze or press Fit View to let go.',
+    note: 'A faster speed lets go too, until you are back at 1x. A* and BFS jump between branches, so the view stays wider for them.',
+    addedIn: 4,
   },
   {
     id: 'release-mice',
@@ -202,7 +212,7 @@ export function markCoachmarksSeen(status: CoachmarksStatus): void {
   }
 }
 
-function prefersReducedMotion(): boolean {
+export function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return false;
   }

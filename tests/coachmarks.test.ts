@@ -182,7 +182,7 @@ describe('coachmarks integration in the app', () => {
     const bare = await openAppWithHash('');
     bare.flushRaf();
     expect($('#mz-coachmarks').classList.contains('hidden')).toBe(false);
-    expect($('#mz-cm-step-badge').textContent).toBe('Step 1 of 11');
+    expect($('#mz-cm-step-badge').textContent).toBe('Step 1 of 12');
 
     // Dismiss so next test simulates a brand-new visitor arriving via a shared link.
     $('#mz-cm-close').click();
@@ -196,7 +196,7 @@ describe('coachmarks integration in the app', () => {
     expect($('#mz-coachmarks').classList.contains('hidden')).toBe(true);
   });
 
-  it('walks all 11 steps without mutating URL hash or solver state, and replays via ?', async () => {
+  it('walks all 12 steps without mutating URL hash or solver state, and replays via ?', async () => {
     const { flushRaf } = await openAppWithHash('');
     flushRaf();
 
@@ -207,13 +207,13 @@ describe('coachmarks integration in the app', () => {
 
     expect(backBtn.disabled).toBe(true);
 
-    for (let step = 1; step < 11; step++) {
-      expect($('#mz-cm-step-badge').textContent).toBe(`Step ${step} of 11`);
+    for (let step = 1; step < 12; step++) {
+      expect($('#mz-cm-step-badge').textContent).toBe(`Step ${step} of 12`);
       expect(nextBtn.textContent).toBe('Next');
       nextBtn.click();
     }
 
-    expect($('#mz-cm-step-badge').textContent).toBe('Step 11 of 11');
+    expect($('#mz-cm-step-badge').textContent).toBe('Step 12 of 12');
     expect(nextBtn.textContent).toBe('Done');
     nextBtn.click();
 
@@ -228,7 +228,7 @@ describe('coachmarks integration in the app', () => {
     // Clicking ? replays from Step 1 even after completion.
     $('#mz-tour-btn').click();
     expect($('#mz-coachmarks').classList.contains('hidden')).toBe(false);
-    expect($('#mz-cm-step-badge').textContent).toBe('Step 1 of 11');
+    expect($('#mz-cm-step-badge').textContent).toBe('Step 1 of 12');
 
     // Escape closes and restores focus to #mz-tour-btn.
     dispatchKey('Escape');
@@ -236,9 +236,9 @@ describe('coachmarks integration in the app', () => {
     expect(document.activeElement).toBe($('#mz-tour-btn'));
   });
 
-  describe('for someone who saw the tour before Fluxion', () => {
+  describe('for someone who saw the tour before Follow Mouse', () => {
     const isTourOpen = () => !$('#mz-coachmarks').classList.contains('hidden');
-    const store = (status: string, version = 2) =>
+    const store = (status: string, version = 3) =>
       window.localStorage.setItem(COACHMARKS_STORAGE_KEY, JSON.stringify({ version, status }));
 
     async function visit(hash = '') {
@@ -250,7 +250,7 @@ describe('coachmarks integration in the app', () => {
       store('completed');
       await visit();
       expect(isTourOpen()).toBe(true);
-      expect($('#mz-cm-title').textContent).toBe('A Mouse That Thinks Out Loud');
+      expect($('#mz-cm-title').textContent).toBe('Follow Mouse');
       expect($('#mz-cm-step-badge').textContent).toBe('New');
       expect($('#mz-cm-next').textContent).toBe('Done');
       for (const id of ['#mz-cm-back', '#mz-cm-skip', '#mz-cm-dots']) expect($(id).classList.contains('invisible')).toBe(true);
@@ -270,17 +270,17 @@ describe('coachmarks integration in the app', () => {
       expect(isTourOpen()).toBe(false);
     });
 
-    it('shows both new steps to someone who has not seen Mouse POV either', async () => {
+    it('shows every step that is new to someone who has not seen Mouse POV either', async () => {
       store('completed', 1);
       await visit();
-      const titles = [$('#mz-cm-title').textContent];
-      expect($('#mz-cm-step-badge').textContent).toBe('New');
-      $('#mz-cm-next').click();
-      titles.push($('#mz-cm-title').textContent);
-      expect(titles).toEqual(['A Mouse That Thinks Out Loud', 'Mouse POV']);
-      $('#mz-cm-next').click();
-      expect(isTourOpen()).toBe(false);
-      expect($<HTMLInputElement>('#mz-pov').checked).toBe(false);
+      const titles: Array<string | null> = [];
+      while (isTourOpen()) {
+        expect($('#mz-cm-step-badge').textContent).toBe('New');
+        titles.push($('#mz-cm-title').textContent);
+        $('#mz-cm-next').click();
+      }
+      expect(titles).toEqual(['A Mouse That Thinks Out Loud', 'Mouse POV', 'Follow Mouse']);
+      expect([$<HTMLInputElement>('#mz-pov').checked, $<HTMLInputElement>('#mz-follow').checked]).toEqual([false, false]);
     });
 
     it('still opens the whole tour from ?, right after the new step too', async () => {
@@ -288,11 +288,11 @@ describe('coachmarks integration in the app', () => {
       await visit();
       $('#mz-cm-next').click();
       $('#mz-tour-btn').click();
-      expect($('#mz-cm-step-badge').textContent).toBe('Step 1 of 11');
+      expect($('#mz-cm-step-badge').textContent).toBe('Step 1 of 12');
       expect($('#mz-cm-skip').classList.contains('invisible')).toBe(false);
-      for (let i = 0; i < 3; i++) $('#mz-cm-next').click();
-      expect($('#mz-cm-title').textContent).toBe('A Mouse That Thinks Out Loud');
-      expect($('#mz-cm-step-badge').textContent).toBe('Step 4 of 11');
+      for (let i = 0; i < 5; i++) $('#mz-cm-next').click();
+      expect($('#mz-cm-title').textContent).toBe('Follow Mouse');
+      expect($('#mz-cm-step-badge').textContent).toBe('Step 6 of 12');
     });
 
     it('shows nothing to someone who skipped it, or who opens a shared link', async () => {
@@ -308,7 +308,7 @@ describe('coachmarks integration in the app', () => {
     it('starts over with the whole tour when the saved entry is damaged', async () => {
       window.localStorage.setItem(COACHMARKS_STORAGE_KEY, '{not-json');
       await visit();
-      expect($('#mz-cm-step-badge').textContent).toBe('Step 1 of 11');
+      expect($('#mz-cm-step-badge').textContent).toBe('Step 1 of 12');
     });
   });
 
@@ -317,18 +317,18 @@ describe('coachmarks integration in the app', () => {
     $('#mz-tour-btn').click();
 
     expect($('#mz-phase-badge').textContent).toBe('Ready · Mice at Start');
-    expect($('#mz-cm-step-badge').textContent).toBe('Step 1 of 11');
+    expect($('#mz-cm-step-badge').textContent).toBe('Step 1 of 12');
 
     // Space / R / F must not trigger playback/restart/reset behind the tour.
     dispatchKey(' ', { code: 'Space' });
     dispatchKey('r');
     dispatchKey('f');
     expect($('#mz-phase-badge').textContent).toBe('Ready · Mice at Start');
-    expect($('#mz-cm-step-badge').textContent).toBe('Step 1 of 11');
+    expect($('#mz-cm-step-badge').textContent).toBe('Step 1 of 12');
 
     // ArrowRight advances the tour (not solver Step +1).
     dispatchKey('ArrowRight');
-    expect($('#mz-cm-step-badge').textContent).toBe('Step 2 of 11');
+    expect($('#mz-cm-step-badge').textContent).toBe('Step 2 of 12');
     expect($('#mz-phase-badge').textContent).toBe('Ready · Mice at Start');
 
     // Enter while focused on Next button lets native click fire once (not double-advance).
@@ -336,13 +336,13 @@ describe('coachmarks integration in the app', () => {
     nextBtn.focus();
     const enterEvent = dispatchKey('Enter', {}, nextBtn);
     expect(enterEvent.defaultPrevented).toBe(false);
-    expect($('#mz-cm-step-badge').textContent).toBe('Step 2 of 11');
+    expect($('#mz-cm-step-badge').textContent).toBe('Step 2 of 12');
     nextBtn.click();
-    expect($('#mz-cm-step-badge').textContent).toBe('Step 3 of 11');
+    expect($('#mz-cm-step-badge').textContent).toBe('Step 3 of 12');
 
     // ArrowLeft goes back.
     dispatchKey('ArrowLeft');
-    expect($('#mz-cm-step-badge').textContent).toBe('Step 2 of 11');
+    expect($('#mz-cm-step-badge').textContent).toBe('Step 2 of 12');
   });
 
   it('closes and persists skipped when AI Contract opens or a file drag begins', async () => {

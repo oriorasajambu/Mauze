@@ -454,7 +454,7 @@ describe('Stepping back in the app', () => {
 describe('Mouse POV in the app', () => {
   const povCheckbox = () => $<HTMLInputElement>('#mz-pov');
   const isVisible = (selector: string) => !$(selector).classList.contains('hidden');
-  const pressed = () => ['A', 'B'].filter((slot) => $(`#mz-pov-${slot.toLowerCase()}`).getAttribute('aria-pressed') === 'true');
+  const pressed = () => ['A', 'B'].filter((slot) => $(`#mz-pick-${slot.toLowerCase()}`).getAttribute('aria-pressed') === 'true');
   const legend = () => [isVisible('#mz-legend-a'), isVisible('#mz-legend-b')];
   const twoMice = '#seed=pov&size=small&gen=recursive-dfs&solverA=astar&solverB=mauze-ai-cypher';
 
@@ -489,24 +489,24 @@ describe('Mouse POV in the app', () => {
   it('is off at first, then shows Mouse A, and the other mouse once it is picked', async () => {
     const drawFrame = await openWithCypher();
     expect(povCheckbox().checked).toBe(false);
-    expect(isVisible('#mz-pov-picker')).toBe(false);
+    expect(isVisible('#mz-mouse-picker')).toBe(false);
     expect(legend()).toEqual([true, true]);
     expect(drawFrame()).toBeNull();
 
     setPov(true);
-    expect(isVisible('#mz-pov-picker')).toBe(true);
+    expect(isVisible('#mz-mouse-picker')).toBe(true);
     expect(pressed()).toEqual(['A']);
     expect(legend()).toEqual([true, false]);
     expect(drawFrame()).toEqual({ slot: 'A', seenCells: 1 });
 
-    $('#mz-pov-b').click();
+    $('#mz-pick-b').click();
     expect(pressed()).toEqual(['B']);
     expect(legend()).toEqual([false, true]);
     expect(drawFrame()!.slot).toBe('B');
     expect(drawFrame()!.seenCells).toBeGreaterThanOrEqual(36); // What an 11x11 window holds even in a corner
 
     setPov(false);
-    expect(isVisible('#mz-pov-picker')).toBe(false);
+    expect(isVisible('#mz-mouse-picker')).toBe(false);
     expect(legend()).toEqual([true, true]);
     expect(drawFrame()).toBeNull();
   });
@@ -514,7 +514,7 @@ describe('Mouse POV in the app', () => {
   it('goes dark again on Restart and for a new maze, and keeps the picked mouse', async () => {
     const drawFrame = await openWithCypher();
     setPov(true);
-    $('#mz-pov-b').click();
+    $('#mz-pick-b').click();
     const atStart = drawFrame()!.seenCells;
     $('#mz-skip-end').click();
     expect(drawFrame()!.seenCells).toBeGreaterThan(atStart);
@@ -531,9 +531,9 @@ describe('Mouse POV in the app', () => {
   it('goes back to Mouse A when Mouse B leaves', async () => {
     const drawFrame = await openWithCypher();
     setPov(true);
-    $('#mz-pov-b').click();
+    $('#mz-pick-b').click();
     pick('#mz-solver-b', 'none');
-    expect(isVisible('#mz-pov-picker')).toBe(false);
+    expect(isVisible('#mz-mouse-picker')).toBe(false);
     expect(legend()).toEqual([true, false]);
     expect(drawFrame()!.slot).toBe('A');
 
@@ -585,9 +585,169 @@ describe('Mouse POV in the app', () => {
     expect(await playAndExport(() => setPov(true))).toEqual(off);
     const watchB = () => {
       setPov(true);
-      $('#mz-pov-b').click();
+      $('#mz-pick-b').click();
     };
     expect(await playAndExport(watchB)).toEqual(off);
     expect(pressed()).toEqual(['B']);
+  });
+});
+
+describe('Follow Mouse in the app', () => {
+  const follow = () => $<HTMLInputElement>('#mz-follow');
+  const hint = () => $('#mz-follow-hint').textContent;
+  const speed = () => $('#mz-speed-badge').textContent;
+  const isPickerShown = () => !$('#mz-mouse-picker').classList.contains('hidden');
+  const viewport = () => $('#mz-viewport');
+  const twoMice = '#seed=follow&size=big&gen=recursive-dfs&solverA=astar&solverB=mauze-ai-cypher';
+
+  function setSpeed(index: number): void {
+    $<HTMLInputElement>('#mz-speed-slider').value = String(index);
+    $('#mz-speed-slider').dispatchEvent(new Event('input'));
+  }
+
+  function touch(type: string, x: number, y: number, pointerId = 1): void {
+    viewport().dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, pointerId }));
+  }
+
+  /** The app with Cypher as Mouse B, and `watch`, which lets time pass and says what is on screen after it. */
+  async function openWithCypher() {
+    let clock = 5000;
+    let frames: FrameRequestCallback[] = [];
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal('cancelAnimationFrame', () => (frames = frames.filter(({ name }) => name !== 'tick')));
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 900, 700));
+    HTMLElement.prototype.setPointerCapture = () => {};
+    HTMLElement.prototype.hasPointerCapture = () => false;
+    const requests = await openApp(twoMice);
+    frames = frames.slice(-1); // Without the one of the app from the test before
+    requests[0].succeed();
+    await vi.waitFor(() => expect(loadingRow().classList.contains('hidden')).toBe(true));
+
+    const { OverlayLayer } = await import('../src/render/overlayLayer');
+    const { poseOf } = await import('../src/render/mousePose');
+    const render = vi.spyOn(OverlayLayer.prototype, 'render');
+    return (seconds: number) => {
+      for (let i = 0; i < seconds * 60; i++) {
+        clock += 16.9; // Never adds up to a whole step, where rounding would decide
+        for (const callback of frames.splice(0)) callback(clock);
+      }
+      const [, , , , camera, { trackA, trackB, workingMaze }, cellSize, , , , poses] = render.mock.lastCall!;
+      const center = camera.getCenter();
+      const cellsFrom = (track: typeof trackA) => {
+        const { x, y } = poseOf(track, workingMaze.width);
+        return Math.hypot(center.x / cellSize - x, center.y / cellSize - y);
+      };
+      return { fromA: cellsFrom(trackA), fromB: cellsFrom(trackB!), zoom: camera.getZoomRatio(), isGliding: Boolean(poses) };
+    };
+  }
+
+  it('is off at first. Turned on, it sets the speed to 1x, zooms in and stays with the picked mouse', async () => {
+    const watch = await openWithCypher();
+    expect([follow().checked, isPickerShown(), speed()]).toEqual([false, false, '5x']);
+    expect(watch(1)).toMatchObject({ zoom: 1, isGliding: false });
+
+    follow().click();
+    expect([follow().checked, isPickerShown(), speed(), hint()]).toEqual([true, true, '1x', '']);
+    expect($('#mz-pick-a').getAttribute('aria-pressed')).toBe('true');
+    expect($('#mz-legend-b').classList.contains('hidden')).toBe(false); // Both mice are still there.
+
+    $('#mz-pick-b').click();
+    $('#mz-release-btn').click();
+    for (let i = 0; i < 10; i++) {
+      const view = watch(1.5);
+      expect(view).toMatchObject({ isGliding: true });
+      expect(view.zoom).toBeGreaterThan(3);
+      expect(view.fromB).toBeLessThan(6.5);
+    }
+  });
+
+  it('lets go at a faster speed and says why, and goes on by itself back at 1x', async () => {
+    const watch = await openWithCypher();
+    follow().click();
+    $('#mz-pick-b').click();
+    $('#mz-release-btn').click();
+    const { zoom } = watch(3);
+
+    setSpeed(3);
+    expect([follow().checked, hint()]).toEqual([true, 'Follows at 1x speed']);
+    watch(3);
+    const left = watch(1);
+    expect(left).toMatchObject({ zoom, isGliding: false });
+    expect(left.fromB).toBeGreaterThan(6.5);
+
+    setSpeed(0);
+    expect(hint()).toBe('');
+    watch(2);
+    expect(watch(1).fromB).toBeLessThan(6.5);
+  });
+
+  it('is turned off by a drag and by Fit View, but not by a tap, a pinch or the zoom buttons', async () => {
+    const watch = await openWithCypher();
+    follow().click();
+    const { zoom } = watch(3);
+
+    touch('pointerdown', 300, 300);
+    touch('pointermove', 303, 302);
+    touch('pointerup', 303, 302);
+    touch('pointerdown', 300, 300);
+    touch('pointermove', 302, 300);
+    touch('pointerdown', 500, 300, 2);
+    for (let x = 500; x <= 600; x += 10) touch('pointermove', x, 300, 2);
+    touch('pointerup', 600, 300, 2);
+    touch('pointermove', 305, 300);
+    touch('pointerup', 305, 300);
+    $('#mz-zoom-in').click();
+    expect(follow().checked).toBe(true);
+    const closer = watch(3);
+    expect(closer.zoom).toBeGreaterThan(zoom * 1.5);
+
+    touch('pointerdown', 300, 300);
+    for (let x = 300; x <= 500; x += 10) touch('pointermove', x, 300);
+    expect(follow().checked).toBe(false);
+    expect($('#mz-toast').textContent).toBe('Follow Mouse is off. Tick it to follow again.');
+    expect(isPickerShown()).toBe(false);
+    const dragged = watch(0.1);
+    expect(watch(2)).toEqual(dragged);
+
+    follow().click();
+    watch(1);
+    $('#mz-fit-view').click();
+    expect(follow().checked).toBe(false);
+    expect(watch(1).zoom).toBe(1);
+  });
+
+  it('shows the whole maze while a new one is carved, and then goes to the mouse', async () => {
+    const watch = await openWithCypher();
+    pick('#mz-solver-b', 'bfs');
+    $('#mz-animate-carve').click();
+    follow().click();
+    expect(watch(3).zoom).toBeGreaterThan(2);
+    $('#mz-new-maze').click();
+    expect($('#mz-phase-badge').textContent).toContain('Carving');
+    expect(watch(1)).toMatchObject({ zoom: 1, isGliding: false });
+    $('#mz-skip-end').click();
+    expect(watch(3).zoom).toBeGreaterThan(2);
+    expect(follow().checked).toBe(true);
+  });
+
+  it('changes nothing about the run', async () => {
+    const watch = await openWithCypher();
+    const scores = () => [...document.querySelectorAll('[id^="mz-m-"]')].map((cell) => cell.textContent);
+    const play = () => {
+      const seen: unknown[] = [];
+      $('#mz-release-btn').click();
+      for (let i = 0; i < 20; i++) {
+        watch(0.5);
+        seen.push([$('#mz-step-counter').textContent, scores()]);
+      }
+      $('#mz-skip-end').click();
+      return [...seen, scores(), window.location.hash];
+    };
+    setSpeed(0);
+    const alone = play();
+    follow().click();
+    $('#mz-pick-b').click();
+    expect(play()).toEqual(alone);
   });
 });
