@@ -156,9 +156,9 @@ every cell it has seen: a fixed rule keeps it out of branches that provably don'
 Dexis, Echelon, Fluxion and Genos play yet another game. They explore until they have proven the best route, walk back to the
 start and run it. Dexis sees only the walls of its own cell and goes for the shortest route. Echelon also sees ahead, cuts
 corners and goes for the quickest one. Fluxion is Echelon with another order of looking: it goes back through the exit's
-other way in first. Genos is Echelon with other weights on Small and Medium. "Steps when solved" counts all three parts. "Search steps" is exploring plus the walk back, and "Fast run
-steps" is the run alone. The mice to compare their search with are not in the app: [NOTES.md](NOTES.md) has those
-comparisons.
+other way in first. Genos is Echelon with other weights on Small and Medium. "Steps when solved" counts all three parts.
+"Search steps" is exploring plus the walk back, and "Fast run steps" is the run alone. The mice to compare their search with
+are not in the app: [NOTES.md](NOTES.md) has those comparisons.
 
 "Search time" and "Run time" are what the walk would take a robot in a real maze. The README says how they are worked out.
 

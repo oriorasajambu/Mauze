@@ -119,7 +119,7 @@ pick it:
 **Dexis, Echelon, Fluxion and Genos take far more steps than Cypher, and that is the point.** Cypher walks to the first way in
 that it finds. The others pay for certainty: Dexis's fast run is always the shortest route, and that of Echelon,
 Fluxion and Genos always the quickest one. The panel counts search and run apart, in steps and in seconds. With one route there is
-nothing better to find, so they show their worth with several. On Massive, solving a maze can take them a second or more
+nothing better to find, so they show their worth with several. On Massive, solving a maze can take them up to a second or two
 before playback starts, and longer on a phone. The AI mice solve in the background, so you can look around meanwhile or
 pick something else.
 

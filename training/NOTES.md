@@ -42,7 +42,7 @@ its own, and it did well again on two more sets that nothing had used.
 - **Planning the proof as a tour through every place still worth a look, back to the start.** Proving from the start is 38 to 46% of the
   search with 2 routes or more, but the tour searched as long as Echelon on Big and 2% longer on Massive.
 
-The branch `research/echelon-next` has the scripts and all the tables.
+The scripts and all the tables are on the owner's branch `research/echelon-next`, which is not on GitHub.
 
 ## The final comparison for Genos
 

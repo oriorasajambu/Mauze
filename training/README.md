@@ -25,7 +25,8 @@ and the network only makes the search before it shorter. On the 8,100
 A Massive maze takes about 1.2 seconds to solve on average, and about 1.9 with one route.
 
 Echelon goes by time, and its fast run is always the quickest one. On the 13,500 `compare-echelon-` mazes it searched 10.7%
-less time than Dexis on average: 16.8% with one route and 9 to 10% with 2 to 5. A Massive maze takes it about a second.
+less time than Dexis on average: 16.8% with one route and 9 to 10% with 2 to 5. A Massive maze took it about a second
+then, and takes about 0.4 now that the engine is faster.
 
 Fluxion makes the same quickest runs, and pays for its questions with a longer search. On the 13,500 `compare-fluxion-` mazes
 that took 9.4% more time than Echelon's on average with 2 to 5 routes: 4.1% on Small and up to 13.4% on Massive. With one route
