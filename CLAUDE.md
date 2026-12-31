@@ -24,8 +24,8 @@ There is no linter. Match the code around you: two spaces, single quotes, semico
 | Folder | Job | May import |
 | --- | --- | --- |
 | `src/core` | Mazes, random numbers, generators, solvers, AI models. No DOM, so tests run it in Node | only `core` |
-| `src/engine` | `runner.ts` plays recorded events back, `backgroundSolver.ts` runs models in web workers, `camera.ts` zooms and pans | `core` |
-| `src/render` | Draws canvases: `mazeLayer.ts` caches the walls offscreen, or only those one mouse has seen, `overlayLayer.ts` draws the routes and what moves | `core`, `engine` |
+| `src/engine` | `runner.ts` plays recorded events back, `backgroundSolver.ts` runs models in web workers, `camera.ts` zooms and pans, `cameraFollower.ts` moves the camera with a mouse | `core` |
+| `src/render` | Draws canvases: `mazeLayer.ts` caches the walls offscreen, or only those one mouse has seen, `overlayLayer.ts` draws the routes and what moves, `mousePose.ts` says where a mouse is drawn | `core`, `engine` |
 | `src/ui` | `controls.ts` (the HUD), `aiInfo.ts` (the pop-up that explains each AI), `thoughts.ts` and `thoughtsView.ts` (what a mouse says), `urlState.ts` (share links), `exportRun.ts` (JSON runs) | `core`, `engine` |
 | `src/main.ts` | Wires them together and holds the app state | everything |
 | `scripts` | Benchmark, model comparison and training fixtures, run with `vite-node` | `core`, `ui` |
@@ -102,6 +102,8 @@ starts, the page solves the maze itself.
 - **A step back gives exactly the state that playing up to that step gives.** The runner can't undo a step, so it plays the run
   again from a copy of both mice. Give anything new in `MouseTrackState` that is changed in place its own copy in `copyTrack`.
   `tests/stepBack.test.ts` compares every step.
+- **Follow Mouse only moves the view.** A run knows whole steps. `MouseGlide` draws the mice between two of them, always on the
+  way they walked, only while the view follows and never for someone who asked for less motion. It must not move a step.
 - **Times come from the recorded walk**, by the rules in `src/core/driving.ts`. The runner and the export both call `timeRun`,
   so a run from an old file has times too. Changing a rule changes every score, so change the table in the README with it.
 - **Solver and generator ids are public.** Links and exported runs contain them. `mauze-ai` means Axion for good.

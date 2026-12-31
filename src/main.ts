@@ -27,11 +27,13 @@ import {
 } from './core/solvers/registry';
 import { BackgroundSolver } from './engine/backgroundSolver';
 import { Camera } from './engine/camera';
-import { DEFAULT_SPEED_INDEX, type MouseTrackState, Runner, type RunnerSnapshot } from './engine/runner';
+import { CameraFollower } from './engine/cameraFollower';
+import { DEFAULT_SPEED_INDEX, FOLLOW_SPEED_INDEX, type MouseTrackState, Runner, type RunnerSnapshot } from './engine/runner';
 import { createSolveJob } from './engine/solveJob';
 import { MazeLayer } from './render/mazeLayer';
+import { MouseGlide, type MousePoses, poseOf } from './render/mousePose';
 import { type OverlayHoverCell, OverlayLayer } from './render/overlayLayer';
-import { Coachmarks, isBareUrlHash } from './ui/coachmarks';
+import { Coachmarks, isBareUrlHash, prefersReducedMotion } from './ui/coachmarks';
 import { Controls } from './ui/controls';
 import {
   createDebugRunExport,
@@ -130,9 +132,12 @@ function bootstrap(): void {
 
   let currentUrlState: UrlSandboxState = { ...initialUrlState };
   let animateCarve = false;
-  /** Mouse POV: whether it is on, and which mouse it shows */
   let isPovOn = false;
-  let povSlot: MouseTrackState['slot'] = 'A';
+  let isFollowOn = false;
+  /** The mouse that Mouse POV shows and Follow Mouse keeps in the view */
+  let pickedSlot: MouseTrackState['slot'] = 'A';
+  /** What the view is on now, or null while it follows no mouse */
+  let followed: { maze: MazeGrid; slot: MouseTrackState['slot']; isJumping: boolean } | null = null;
   let activeContext!: ActiveMazeContext;
   let uploadedModelSeq = 0;
   /** Set while an AI mouse waits for its model or its run. Aborting it stops that work. */
@@ -142,6 +147,8 @@ function bootstrap(): void {
 
   const backgroundSolver = new BackgroundSolver();
   const camera = new Camera();
+  const follower = new CameraFollower(camera);
+  const glides = { A: new MouseGlide(), B: new MouseGlide() };
   const mazeLayer = new MazeLayer();
   const overlayLayer = new OverlayLayer();
 
@@ -243,8 +250,17 @@ function bootstrap(): void {
         showSnapshot(runner.getSnapshot());
       },
 
-      onSelectPovMouse(slot) {
-        povSlot = slot;
+      onToggleFollow(enabled) {
+        isFollowOn = enabled;
+        if (enabled) {
+          controls.setSpeedIndex(FOLLOW_SPEED_INDEX);
+          runner.setSpeedIndex(FOLLOW_SPEED_INDEX);
+        }
+        showSnapshot(runner.getSnapshot());
+      },
+
+      onSelectMouse(slot) {
+        pickedSlot = slot;
         showSnapshot(runner.getSnapshot());
       },
 
@@ -427,8 +443,7 @@ function bootstrap(): void {
             { animateCarve: false, autoSolve: false },
           );
 
-          const world = mazeLayer.getWorldDimensions();
-          camera.fitToWorld(world.width, world.height);
+          fitCameraToMaze();
           controls.updateHoverCell(null, activeContext.finalMaze.width, activeContext.finalMaze.height);
           controls.showToast(
             `Imported "${file.name}" — press Play or Step +1 to inspect`,
@@ -440,6 +455,7 @@ function bootstrap(): void {
       },
 
       onResetCamera() {
+        stopFollowing();
         camera.resetView();
       },
 
@@ -489,14 +505,69 @@ function bootstrap(): void {
   });
 
   function showSnapshot(snapshot: RunnerSnapshot): void {
-    if (!snapshot.trackB) povSlot = 'A';
-    controls.updateSnapshot(snapshot, isPovOn ? povSlot : null);
+    if (!snapshot.trackB) pickedSlot = 'A';
+    controls.updateSnapshot(snapshot, isPovOn ? pickedSlot : null);
+    controls.showPickedMouse(snapshot.trackB && (isPovOn || isFollowOn) ? pickedSlot : null);
+    controls.showFollow(isFollowOn, isFollowOn && snapshot.speedIndex !== FOLLOW_SPEED_INDEX ? 'Follows at 1x speed' : '');
+  }
+
+  function getPickedMouse({ trackA, trackB }: RunnerSnapshot): MouseTrackState {
+    return pickedSlot === 'B' && trackB ? trackB : trackA;
   }
 
   /** The mouse whose view is on screen. Carving is always shown in full, because no mouse has started yet. */
-  function getWatchedMouse({ phase, trackA, trackB }: RunnerSnapshot): MouseTrackState | null {
-    if (!isPovOn || phase === 'carving') return null;
-    return povSlot === 'B' ? trackB : trackA;
+  function getWatchedMouse(snapshot: RunnerSnapshot): MouseTrackState | null {
+    return isPovOn && snapshot.phase !== 'carving' ? getPickedMouse(snapshot) : null;
+  }
+
+  /** The mouse to keep in the view. A faster speed only interrupts that. */
+  function getFollowedMouse(snapshot: RunnerSnapshot): MouseTrackState | null {
+    const canFollow = snapshot.speedIndex === FOLLOW_SPEED_INDEX && snapshot.phase !== 'carving';
+    return isFollowOn && canFollow ? getPickedMouse(snapshot) : null;
+  }
+
+  /** When someone moves the view by hand, it is theirs until they turn Follow Mouse on again. */
+  function stopFollowing(): void {
+    if (!followed) return;
+    followed = null;
+    isFollowOn = false;
+    showSnapshot(runner.getSnapshot());
+    controls.showToast('Follow Mouse is off. Tick it to follow again.');
+  }
+
+  /**
+   * Move the view with the followed mouse, and say where to draw both mice for that: between two steps, so that they
+   * glide. Null while the view follows no mouse, or for someone who asked their device for less motion.
+   */
+  function followMouse(snapshot: RunnerSnapshot, nowMs: number): MousePoses | null {
+    const { workingMaze: maze, trackA, trackB, steppedAtMs } = snapshot;
+    const mouse = getFollowedMouse(snapshot);
+    if (!mouse) {
+      followed = null;
+      return null;
+    }
+    const { slot, events } = mouse;
+    const isJumping = events[1]?.type === 'explore'; // A* and BFS. An AI mouse walks from its first step on.
+    if (followed?.maze !== maze || followed.slot !== slot || followed.isJumping !== isJumping) {
+      if (!followed) for (const glide of [glides.A, glides.B]) glide.reset();
+      followed = { maze, slot, isJumping };
+      follower.start(isJumping);
+    }
+
+    let poses: MousePoses | null = null;
+    if (!prefersReducedMotion()) {
+      const poseA = glides.A.update(trackA, maze, steppedAtMs, nowMs);
+      poses = { A: poseA, B: trackB ? glides.B.update(trackB, maze, steppedAtMs, nowMs) : poseA };
+    }
+    const { x, y } = poses?.[slot] ?? poseOf(mouse, maze.width);
+    const cellSize = mazeLayer.getCellSize();
+    follower.update({ x: x * cellSize, y: y * cellSize }, cellSize, nowMs, poses !== null);
+    return poses;
+  }
+
+  function fitCameraToMaze(): void {
+    const { width, height } = mazeLayer.getWorldDimensions();
+    camera.fitToWorld(width, height);
   }
 
   /** Call it before the maze or a mouse changes: the runs that are still on their way no longer count. */
@@ -673,10 +744,8 @@ function bootstrap(): void {
       },
     );
 
-    if (options.refitCamera) {
-      const world = mazeLayer.getWorldDimensions();
-      camera.fitToWorld(world.width, world.height);
-    }
+    // Carving goes on all over the maze, so a view that was close to a mouse would miss it.
+    if (options.refitCamera || (followed && runner.getSnapshot().phase === 'carving')) fitCameraToMaze();
 
     hoverCell = null;
     controls.updateHoverCell(null, preset.width, preset.height);
@@ -759,6 +828,7 @@ function bootstrap(): void {
     }
   });
 
+  camera.onDrag(stopFollowing);
   camera.attach(controls.canvasViewport);
 
   syncViewportSize(false);
@@ -801,6 +871,7 @@ function bootstrap(): void {
   function renderFrame(nowMs: number): void {
     const snapshot = runner.getSnapshot();
     const watched = getWatchedMouse(snapshot);
+    const poses = followMouse(snapshot, nowMs);
     if (mazeLayer.showOnly(snapshot.workingMaze, watched?.seen ?? null)) mazeCanvasDirty = true;
     if (mazeCanvasDirty) {
       mazeLayer.drawToViewport(mazeCtx!, viewportWidth, viewportHeight, dpr, camera);
@@ -816,8 +887,9 @@ function bootstrap(): void {
       snapshot,
       mazeLayer.getCellSize(),
       nowMs,
-      hoverCell,
+      followed ? null : hoverCell, // The maze moves away from under the pointer.
       watched,
+      poses,
     );
 
     requestAnimationFrame(renderFrame);

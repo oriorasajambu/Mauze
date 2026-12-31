@@ -37,6 +37,8 @@ export const SPEED_OPTIONS: readonly SpeedOption[] = [
 ] as const;
 
 export const DEFAULT_SPEED_INDEX = 2; // 5x (60 steps/sec)
+/** The only speed at which the view follows a mouse: 1x */
+export const FOLLOW_SPEED_INDEX = 0;
 
 /** Stepping back plays at most this many steps again, or the run up to there once for every so many steps. */
 const CHECKPOINT_DISTANCE = 500;
@@ -112,6 +114,8 @@ export interface RunnerSnapshot {
   solveProgress: number;
   solveStepCurrent: number;
   solveStepTotal: number;
+  /** When the last step was due, in the time that frames are given */
+  steppedAtMs: number;
 }
 
 export interface RunnerCallbacks {
@@ -174,6 +178,7 @@ export class Runner {
   private accumulator = 0;
   private rafId: number | null = null;
   private lastFrameTime = 0;
+  private steppedAtMs = 0;
 
   private readonly callbacks: RunnerCallbacks;
 
@@ -344,6 +349,7 @@ export class Runner {
     }
 
     this.advanceSolvers(1);
+    this.steppedAtMs = performance.now();
     if (this.areAllTracksComplete()) {
       this.phase = 'finished';
     }
@@ -364,6 +370,7 @@ export class Runner {
       this.stepCarveBack();
     } else {
       this.goBackTo(Math.max(0, this.getSolveStep() - 1));
+      this.steppedAtMs = performance.now();
     }
     this.emitUpdate();
   }
@@ -453,6 +460,7 @@ export class Runner {
       solveProgress,
       solveStepCurrent,
       solveStepTotal,
+      steppedAtMs: this.steppedAtMs,
     };
   }
 
@@ -626,6 +634,7 @@ export class Runner {
           this.advanceCarve(steps);
         } else if (this.phase === 'solving') {
           this.advanceSolvers(steps);
+          this.steppedAtMs = now - (this.accumulator / speed.eventsPerSecond) * 1000;
           if (this.areAllTracksComplete()) {
             this.phase = 'finished';
             this.isPlaying = false;
