@@ -25,8 +25,13 @@ export class QuestionMap extends RaceMap {
   private readonly knownNotThroughExit: KnownSteps;
   /** `knownWalls`, but with the exit walled in */
   private readonly wallsWithoutExit: Uint8Array;
-  /** Steps to the start if every wall the mouse has not seen were open, except those around the exit */
+  /**
+   * Steps to the start if every wall the mouse has not seen were open, except those around the exit. Only
+   * `whereWayBackCouldBe` brings them up to date, and only when it has cells to ask about.
+   */
   private readonly hopefulWayBack: HopefulDistances;
+  /** The cells beside the walls that `hopefulWayBack` has not been told of */
+  private readonly besideWallsToTell = new Set<number>();
   private knownFromExitBack: KnownSteps | null = null;
 
   /** The shortest way to the exit that the mouse knew when it had seen all of the exit's walls, from the start on */
@@ -71,8 +76,10 @@ export class QuestionMap extends RaceMap {
 
   protected override updateHopes(besideNewWalls: readonly number[]): void {
     super.updateHopes(besideNewWalls);
-    for (const cell of besideNewWalls) this.wallsWithoutExit[cell] |= this.knownWalls[cell];
-    this.hopefulWayBack.update(besideNewWalls);
+    for (const cell of besideNewWalls) {
+      this.wallsWithoutExit[cell] |= this.knownWalls[cell];
+      this.besideWallsToTell.add(cell);
+    }
   }
 
   override takeThoughts(): Thought[] {
@@ -163,10 +170,11 @@ export class QuestionMap extends RaceMap {
    */
   private whereWayBackCouldBe(): number[] {
     const { steps } = this.hopefulWayBack;
-    return this.unseenCells.filter(
-      (cell) =>
-        !this.knownNotThroughExit.has(cell) && this.hasUnseenSide(cell, (beyond) => steps[beyond] < steps[cell]),
-    );
+    const cells = this.unseenCells.filter((cell) => !this.knownNotThroughExit.has(cell));
+    if (cells.length === 0) return cells;
+    this.hopefulWayBack.update([...this.besideWallsToTell]);
+    this.besideWallsToTell.clear();
+    return cells.filter((cell) => this.hasUnseenSide(cell, (beyond) => steps[beyond] < steps[cell]));
   }
 
   /** Those of `cells` whose way from the start leaves `path` first */

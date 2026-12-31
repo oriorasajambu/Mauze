@@ -262,4 +262,42 @@ describe('Hopeful distances', () => {
     }
     expect(shutIn).toBe(walls.length - 1);
   });
+
+  it('match a full search where asked for, when the rest is put off', () => {
+    const rng = createRng('put off');
+    const { width, height, walls } = createMazeGrid(15, 11, 0);
+    const known: MazeGrid = { width, height, walls };
+    for (let cell = 0; cell < walls.length; cell++) {
+      for (const dir of DIRECTIONS) if (neighborIndex(known, cell, dir) === -1) walls[cell] |= dir;
+    }
+    const target = 70;
+    const distances = new HopefulDistances(walls, width, target);
+    const possibleWalls = Array.from(walls.keys()).flatMap((cell) =>
+      ([E, S] as const).filter((dir) => neighborIndex(known, cell, dir) !== -1).map((dir) => ({ cell, dir })),
+    );
+    let putOff = 0;
+    while (possibleWalls.length > 0) {
+      const [{ cell, dir }] = possibleWalls.splice(rng.nextInt(possibleWalls.length), 1);
+      const beyond = neighborIndex(known, cell, dir);
+      walls[cell] |= dir;
+      walls[beyond] |= oppositeDir(dir);
+      distances.updateLater([cell, beyond]);
+      if (rng.nextInt(3) > 0) continue;
+
+      const expected = Array.from(computeBfsDistances(known, target).distances, (steps) =>
+        steps === -1 ? UNREACHABLE : steps,
+      );
+      const asked = [rng.nextInt(walls.length), rng.nextInt(walls.length)];
+      distances.settle(asked);
+      const reach = Math.max(...asked.map((one) => expected[one]));
+      expected.forEach((steps, one) => {
+        if (steps < reach || asked.includes(one)) expect(distances.steps[one]).toBe(steps);
+        else if (distances.steps[one] !== steps) putOff++;
+      });
+      if (rng.nextInt(10) > 0) continue;
+      distances.settleAll();
+      expect(Array.from(distances.steps)).toEqual(expected);
+    }
+    expect(putOff).toBeGreaterThan(0);
+  });
 });
