@@ -78,6 +78,9 @@ export class RaceMap {
   /** The cells the mouse knows a way to, except those it was found to have seen all the walls of */
   protected unseenCells: number[] = [];
   private readonly isLookout: Uint8Array;
+  /** For `hiddenCellsBehind`: the number of the count that found each cell last */
+  private readonly foundInCount: Int32Array;
+  private hiddenCounts = 0;
   /** How many cells were worth a look when the mouse last asked, also those it did not get */
   lookoutCount = 0;
 
@@ -106,6 +109,7 @@ export class RaceMap {
     this.hopefulToExit = new HopefulDistances(this.knownWalls, maze.width, exit);
     this.exitArea = new ExitArea(maze, this.knownWalls, exit);
     this.isLookout = new Uint8Array(totalCells);
+    this.foundInCount = new Int32Array(totalCells);
     this.knownDrives = new DriveSearch(this.notKnownOpen, maze.width);
     this.lookoutDrives = new DriveSearch(this.notWorthDriving, maze.width);
     this.hopefulDrives = new DriveSearch(this.knownWalls, maze.width);
@@ -180,7 +184,10 @@ export class RaceMap {
     lookAhead(this.maze.width, mouse, see);
 
     if (besideNewWalls.length > 0) this.updateHopes(besideNewWalls);
-    if (this.exitFound) this.pickEnd();
+    if (this.exitFound) {
+      this.hopefulToExit.settleAll();
+      this.pickEnd();
+    }
     return sawOpening || besideNewWalls.length > 0;
   }
 
@@ -195,23 +202,16 @@ export class RaceMap {
 
     this.lookoutCount = cells.length;
     for (const cell of cells) isLookout[cell] = 1;
-    const lookouts: Lookout[] = [];
     const wanted = Math.min(cells.length, MOST_LOOKOUTS);
-    if (wanted > 0) lookoutDrives.startFrom(mouse);
-    while (lookouts.length < wanted) {
-      const place = lookoutDrives.next();
-      const cell = place >> 2;
-      if (!isLookout[cell]) continue;
-      isLookout[cell] = 0;
-      lookouts.push({
-        cell,
-        place,
-        secondsFromMouse: lookoutDrives.seconds[place],
-        hopefulStepsToExit: this.hopefulToExit.steps[cell],
-      });
-    }
+    const places = wanted > 0 ? lookoutDrives.nearestMarked(mouse, isLookout, wanted) : [];
     for (const cell of cells) isLookout[cell] = 0;
-    return lookouts;
+    this.hopefulToExit.settle(places.map((place) => place >> 2));
+    return places.map((place) => ({
+      cell: place >> 2,
+      place,
+      secondsFromMouse: lookoutDrives.seconds[place],
+      hopefulStepsToExit: this.hopefulToExit.steps[place >> 2],
+    }));
   }
 
   unseenSidesOf(cell: number): UnseenSides {
@@ -248,13 +248,18 @@ export class RaceMap {
    * open. It stops counting at `most`, because only small pockets are worth telling apart.
    */
   hiddenCellsBehind(cell: number, most: number): number {
+    const { foundInCount, offsets, knownWalls, knownFromStart } = this;
+    const count = ++this.hiddenCounts;
     const found = [cell];
-    for (const from of found) {
-      if (found.length > most) break;
+    foundInCount[cell] = count;
+    for (let i = 0; i < found.length && found.length <= most; i++) {
+      const from = found[i];
       for (let d = 0; d < 4; d++) {
-        const next = from + this.offsets[d];
-        const isHidden = (this.knownWalls[from] & (1 << d)) === 0 && !this.knownFromStart.has(next);
-        if (isHidden && !found.includes(next)) found.push(next);
+        if ((knownWalls[from] & (1 << d)) !== 0) continue;
+        const next = from + offsets[d];
+        if (foundInCount[next] === count || knownFromStart.has(next)) continue;
+        foundInCount[next] = count;
+        found.push(next);
       }
     }
     return Math.min(found.length - 1, most);
@@ -280,7 +285,9 @@ export class RaceMap {
 
   /** The mouse saw walls, with these cells on both sides of them. */
   protected updateHopes(besideNewWalls: readonly number[]): void {
-    this.hopefulToExit.update(besideNewWalls);
+    // Until a way to the exit is known, only the distances of the lookouts are read, a small part of all.
+    if (this.exitFound) this.hopefulToExit.update(besideNewWalls);
+    else this.hopefulToExit.updateLater(besideNewWalls);
     this.hopefulToStart?.update(besideNewWalls);
   }
 

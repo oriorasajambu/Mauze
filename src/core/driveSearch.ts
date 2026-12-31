@@ -1,4 +1,4 @@
-import { TURN_ROUND_SECONDS, straightSeconds } from './driving';
+import { TURN_ROUND_SECONDS, secondsAtTopSpeed, straightSeconds } from './driving';
 
 /** A mouse on the move is in the middle of an opening, on its way into `cell`. Without a `side` it stands in `cell`. */
 export interface MousePlace {
@@ -19,6 +19,8 @@ export interface DriveGoal {
 const NO_STEP = -1;
 const NOT_WAITING = -1;
 const FINAL = -2;
+/** Far more than the rounding of a sum of seconds, and far less than any two drives differ by that don't take the same */
+const ROUNDING = 1e-9;
 
 /**
  * Finds the quickest drives of a mouse that cuts corners, by the rules in `driving.ts`.
@@ -40,6 +42,9 @@ export class DriveSearch {
   private readonly alongCells: Float64Array;
   private readonly alongCorners: Float64Array;
   private readonly fromMiddle: Float64Array;
+  /** For a straight of so many cells, or corners, the most that a mouse loses that starts a new one at its end */
+  private readonly restartAlongCells: Float64Array;
+  private readonly restartAlongCorners: Float64Array;
 
   /** The place where the straight to a place starts, or `NO_STEP` for the mouse */
   private readonly cameFrom: Int32Array;
@@ -54,8 +59,11 @@ export class DriveSearch {
   private readonly heap: Int32Array;
   private readonly heapIndex: Int32Array;
   private waiting = 0;
-  /** For each place, its seconds and those it takes at least from there */
-  private readonly total: Float64Array;
+  /** For each place in the heap, in the same order, its seconds and those it takes at least from there */
+  private readonly totals: Float64Array;
+  /** The places that this search has reached, which are all that the next one has to clear */
+  private readonly reached: Int32Array;
+  private reachedCount = 0;
 
   /** `closed` has the bits of the sides of each cell that the mouse can't cross. A search reads it as it is by then. */
   constructor(
@@ -69,18 +77,27 @@ export class DriveSearch {
     this.alongCells = Float64Array.from({ length: longest }, (_, cells) => straightSeconds(cells));
     this.alongCorners = Float64Array.from({ length: longest }, (_, corners) => straightSeconds(corners * Math.SQRT1_2));
     this.fromMiddle = Float64Array.from({ length: longest }, (_, cells) => straightSeconds(Math.max(0, cells - 0.5)));
-    this.seconds = new Float64Array(places);
+    this.restartAlongCells = this.alongCells.map((seconds, cells) => seconds - secondsAtTopSpeed(cells) + ROUNDING);
+    this.restartAlongCorners = this.alongCorners.map(
+      (seconds, corners) => seconds - secondsAtTopSpeed(corners * Math.SQRT1_2) + ROUNDING,
+    );
+    this.seconds = new Float64Array(places).fill(Infinity);
     this.cameFrom = new Int32Array(places);
     this.crossed = new Int8Array(places);
     this.heap = new Int32Array(places);
-    this.heapIndex = new Int32Array(places);
-    this.total = new Float64Array(places);
+    this.heapIndex = new Int32Array(places).fill(NOT_WAITING);
+    this.totals = new Float64Array(places);
+    this.reached = new Int32Array(places);
   }
 
   /** Search from the mouse, and let `target` be the middle of the goal's cell if there is one. */
   startFrom({ cell, side }: MousePlace, goal?: DriveGoal): void {
-    this.seconds.fill(Infinity);
-    this.heapIndex.fill(NOT_WAITING);
+    const { seconds, heapIndex, reached } = this;
+    for (let i = 0; i < this.reachedCount; i++) {
+      seconds[reached[i]] = Infinity;
+      heapIndex[reached[i]] = NOT_WAITING;
+    }
+    this.reachedCount = 0;
     this.waiting = 0;
     this.origin = cell;
     this.targetCell = goal?.cell ?? -1;
@@ -109,6 +126,94 @@ export class DriveSearch {
       if (place === this.target) return this.seconds[place];
     }
     return Infinity;
+  }
+
+  /**
+   * The places in marked cells that `next` would come to first, one in each cell and at most `most`. Their marks are gone
+   * afterwards. `seconds` and `cellsTo` are good for these places then, and maybe not for others.
+   *
+   * This follows a way without the heap for as long as nothing else is quicker, and in a maze that is most of the time. The
+   * order can only differ from that of `next` where two drives take exactly as long. That is rare, and `next` decides then.
+   */
+  nearestMarked(mouse: MousePlace, marked: Uint8Array, most: number): number[] {
+    const found: number[] = [];
+    this.startFrom(mouse);
+    if (this.findMarked(marked, most, found)) return found;
+
+    for (const place of found) marked[place >> 2] = 1;
+    found.length = 0;
+    this.startFrom(mouse);
+    while (found.length < most) {
+      const place = this.next();
+      if (place === -1) break;
+      if (marked[place >> 2] === 0) continue;
+      marked[place >> 2] = 0;
+      found.push(place);
+    }
+    return found;
+  }
+
+  /** Returns false if it comes across two drives that take exactly as long, where it can't tell what `next` would do. */
+  private findMarked(marked: Uint8Array, most: number, found: number[]): boolean {
+    const { closed, offsets, alongCells, alongCorners, seconds, cameFrom, crossed, reached, totals } = this;
+    while (this.waiting > 0) {
+      const total = totals[0];
+      let place = this.takeFirst();
+      if (total !== seconds[place]) continue; // There was a quicker drive to it.
+      while (place !== -1) {
+        const before = seconds[place];
+        const cell = place >> 2;
+        if (marked[cell] !== 0) {
+          if (this.hasMarkedAt(before, marked, 0)) return false;
+          marked[cell] = 0;
+          found.push(place);
+          if (found.length === most) return true;
+        }
+
+        // The same as in `driveOn`
+        const ahead = place & 3;
+        const cameAlong = crossed[place];
+        const cameThrough = cameAlong === NO_STEP ? NO_STEP : (cameAlong >> 2) + (cameAlong & 3) - ahead;
+        let quickest = -1;
+        let quickestSeconds = Infinity;
+        for (let turn = 0; turn < 4; turn++) {
+          const first = (ahead + turn) & 3;
+          if (turn === 2 || first === cameThrough) continue;
+          const straight = turn === 0 ? alongCells : alongCorners;
+          let at = cell;
+          let side = first;
+          for (let openings = 1; (closed[at] & (1 << side)) === 0; openings++) {
+            at += offsets[side];
+            const next = at * 4 + side;
+            const arrival = before + straight[openings];
+            const back = 1 << (side ^ 2);
+            side = first + ahead - side;
+            const soonest = seconds[next];
+            if (arrival > soonest) continue;
+            if (arrival === soonest || this.waiting === totals.length) return false;
+            if (soonest === Infinity) reached[this.reachedCount++] = next;
+            seconds[next] = arrival;
+            cameFrom[next] = place;
+            crossed[next] = first * 4 + ahead;
+            // Nothing starts from a place where this straight is the only way on.
+            if (marked[at] === 0 && (closed[at] | back | (1 << side)) === 15) continue;
+            if (arrival < quickestSeconds) {
+              if (quickest !== -1) this.moveUp(quickest, quickestSeconds, this.waiting++);
+              quickest = next;
+              quickestSeconds = arrival;
+            } else {
+              this.moveUp(next, arrival, this.waiting++);
+            }
+          }
+        }
+        place = quickest;
+        if (place !== -1 && this.waiting > 0 && totals[0] <= quickestSeconds) {
+          this.moveUp(place, quickestSeconds, this.waiting++);
+          place = -1;
+        }
+      }
+    }
+    return true;
   }
 
   /**
@@ -160,10 +265,11 @@ export class DriveSearch {
     // To drive on as it came is no new straight. The one that led here has been there already, and sooner.
     const crossed = this.crossed[place];
     const cameThrough = crossed === NO_STEP ? NO_STEP : (crossed >> 2) + (crossed & 3) - ahead;
-    for (const first of [ahead, (ahead + 1) % 4, (ahead + 3) % 4]) {
-      if (first === cameThrough) continue;
-      this.driveAlong(cell, first, ahead, seconds, first === ahead ? this.alongCells : this.alongCorners, place);
-    }
+    const right = (ahead + 1) & 3;
+    const left = (ahead + 3) & 3;
+    if (ahead !== cameThrough) this.driveAlong(cell, ahead, ahead, seconds, this.alongCells, place);
+    if (right !== cameThrough) this.driveAlong(cell, right, ahead, seconds, this.alongCorners, place);
+    if (left !== cameThrough) this.driveAlong(cell, left, ahead, seconds, this.alongCorners, place);
   }
 
   /** From the middle of a cell */
@@ -171,7 +277,12 @@ export class DriveSearch {
     this.driveAlong(cell, side, side, seconds, this.fromMiddle, NO_STEP);
   }
 
-  /** One straight: out of `cell` through `first`, then `second`, then `first` again, for as long as they are open */
+  /**
+   * One straight: out of `cell` through `first`, then `second`, then `first` again, for as long as they are open.
+   *
+   * It stops early where it can't be the quickest any more. If the search is done with a place on the way, it has tried a new
+   * straight from there. Even with the start that one loses, it was everywhere beyond before this one.
+   */
   private driveAlong(
     cell: number,
     first: number,
@@ -180,15 +291,23 @@ export class DriveSearch {
     straight: Float64Array,
     from: number,
   ): void {
-    const { closed, offsets } = this;
+    const { closed, offsets, seconds, heapIndex, targetCell } = this;
+    if ((closed[cell] & (1 << first)) !== 0) return;
     const crossed = first * 4 + second;
+    const restart = first === second ? this.restartAlongCells : this.restartAlongCorners;
     let at = cell;
     let side = first;
     for (let openings = 1; (closed[at] & (1 << side)) === 0; openings++) {
       at += offsets[side];
-      this.reach(at * 4 + side, before + straight[openings], from, crossed);
+      const place = at * 4 + side;
+      const arrival = before + straight[openings];
+      if (heapIndex[place] === FINAL) {
+        if (arrival > seconds[place] + restart[openings]) return;
+      } else if (arrival < seconds[place]) {
+        this.reach(place, arrival, from, crossed);
+      }
       // On into the middle of the target, without a new start for the last half cell
-      if (at === this.targetCell && first === second) {
+      if (at === targetCell && first === second) {
         const whole = from === NO_STEP ? this.alongCells[openings] : this.fromMiddle[openings + 1];
         this.reach(this.target, before + whole, from, crossed);
       }
@@ -198,50 +317,69 @@ export class DriveSearch {
 
   private reach(place: number, seconds: number, from: number, crossed: number): void {
     if (seconds >= this.seconds[place] || this.heapIndex[place] === FINAL) return;
-    const total = this.atLeast ? seconds + this.atLeast[place] : seconds;
+    const total = this.atLeast === null ? seconds : seconds + this.atLeast[place];
     if (total >= this.limit) return;
-    this.total[place] = total;
     this.seconds[place] = seconds;
     this.cameFrom[place] = from;
     this.crossed[place] = crossed;
-    if (this.heapIndex[place] === NOT_WAITING) this.heapIndex[place] = this.waiting++;
-    this.moveUp(place, this.heapIndex[place]);
+    let index = this.heapIndex[place];
+    if (index === NOT_WAITING) {
+      index = this.waiting++;
+      this.reached[this.reachedCount++] = place;
+    }
+    this.moveUp(place, total, index);
+  }
+
+  /** Whether a marked place is in the heap, from `index` down, with just that total, which must be the lowest there. */
+  private hasMarkedAt(total: number, marked: Uint8Array, index: number): boolean {
+    if (index >= this.waiting || this.totals[index] !== total) return false;
+    if (marked[this.heap[index] >> 2] !== 0) return true;
+    return this.hasMarkedAt(total, marked, 2 * index + 1) || this.hasMarkedAt(total, marked, 2 * index + 2);
   }
 
   private takeQuickest(): number {
-    const { heap, heapIndex } = this;
-    const quickest = heap[0];
-    const last = heap[--this.waiting];
-    if (this.waiting > 0) this.moveDown(last);
-    heapIndex[quickest] = FINAL;
+    const quickest = this.takeFirst();
+    this.heapIndex[quickest] = FINAL;
     return quickest;
   }
 
-  private moveUp(place: number, from: number): void {
-    const { heap, heapIndex, total } = this;
+  private takeFirst(): number {
+    const first = this.heap[0];
+    const last = --this.waiting;
+    if (last > 0) this.moveDown(this.heap[last], this.totals[last]);
+    return first;
+  }
+
+  private moveUp(place: number, total: number, from: number): void {
+    const { heap, heapIndex, totals } = this;
     let index = from;
     while (index > 0) {
       const above = (index - 1) >> 1;
-      if (total[heap[above]] <= total[place]) break;
+      if (totals[above] <= total) break;
       heap[index] = heap[above];
+      totals[index] = totals[above];
       heapIndex[heap[index]] = index;
       index = above;
     }
     heap[index] = place;
+    totals[index] = total;
     heapIndex[place] = index;
   }
 
-  private moveDown(place: number): void {
-    const { heap, heapIndex, total, waiting } = this;
+  /** Put `place` in at the top and let it sink. */
+  private moveDown(place: number, total: number): void {
+    const { heap, heapIndex, totals, waiting } = this;
     let index = 0;
     for (let below = 1; below < waiting; below = 2 * index + 1) {
-      if (below + 1 < waiting && total[heap[below + 1]] < total[heap[below]]) below++;
-      if (total[place] <= total[heap[below]]) break;
+      if (below + 1 < waiting && totals[below + 1] < totals[below]) below++;
+      if (total <= totals[below]) break;
       heap[index] = heap[below];
+      totals[index] = totals[below];
       heapIndex[heap[index]] = index;
       index = below;
     }
     heap[index] = place;
+    totals[index] = total;
     heapIndex[place] = index;
   }
 }
