@@ -108,7 +108,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'right',
     mobilePlacement: 'top',
     title: 'Playback & Speed',
-    body: 'Play/Pause (Space), step one event forward (→ or .), restart (R), scrub speed from 1x to Instant, or jump directly to the outcome with Skip to End.',
+    body: 'Play/Pause (Space), step one event forward (→ or .) or back (← or ,), restart (R), scrub speed from 1x to Instant, or jump directly to the outcome with Skip to End.',
   },
   {
     id: 'telemetry',

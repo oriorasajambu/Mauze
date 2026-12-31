@@ -21,7 +21,7 @@ Everything runs on the page. There is no server, and nothing you upload leaves y
   Fluxion see ahead along the colored lines. Dexis, A\* and BFS only know the cells they have explored. The mice run exactly the same either way.
 - **Read a mouse's thoughts:** Fluxion questions its own route and says what it thinks, over the maze and in a list under
   the stats.
-- **Control playback:** play, pause, step forward, restart, skip to the end, and speeds from 1x to Instant.
+- **Control playback:** play, pause, step forward or back, restart, skip to the end, and speeds from 1x to Instant.
 - **Bring your own AI:** drop in a `.safetensors` model and it joins the solver list. See
   [below](#bring-your-own-ai).
 - **Share a run:** the address always holds the seed, size, generator, routes and solvers, so Share Link sends
@@ -33,6 +33,7 @@ Everything runs on the page. There is no server, and nothing you upload leaves y
 | --- | --- |
 | Space | Play or pause |
 | → or `.` | Step forward |
+| ← or `,` | Step back |
 | R | Restart |
 | F | Fit the maze to the screen |
 | Scroll or pinch | Zoom |

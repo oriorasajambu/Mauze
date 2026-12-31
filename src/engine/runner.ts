@@ -38,6 +38,9 @@ export const SPEED_OPTIONS: readonly SpeedOption[] = [
 
 export const DEFAULT_SPEED_INDEX = 2; // 5x (60 steps/sec)
 
+/** Stepping back plays at most this many steps again, or the run up to there once for every so many steps. */
+const CHECKPOINT_DISTANCE = 500;
+
 export interface MouseTrackState {
   readonly slot: 'A' | 'B';
   readonly solverId: string;
@@ -125,6 +128,34 @@ function createLiveTimes({ search }: DriveTimes): DriveTimes {
   return { search: search === null ? null : 0, run: null };
 }
 
+/** Both mice as they were at one step of the run */
+interface Checkpoint {
+  step: number;
+  trackA: MouseTrackState;
+  trackB: MouseTrackState | null;
+}
+
+/** A copy that stays as it is when the mouse goes on. */
+function copyTrack(track: MouseTrackState): MouseTrackState {
+  const { liveMetrics } = track;
+  return {
+    ...track,
+    explored: track.explored.slice(),
+    frontier: track.frontier.slice(),
+    seen: track.seen.slice(),
+    parents: track.parents.slice(),
+    thoughts: track.thoughts.slice(),
+    activeTrail: track.activeTrail.slice(),
+    liveMetrics: { ...liveMetrics, ...(liveMetrics.legSteps ? { legSteps: { ...liveMetrics.legSteps } } : {}) },
+    liveTimes: { ...track.liveTimes },
+  };
+}
+
+/** Step +1 carves on until one of these, and Step −1 goes back to the one before. */
+function endsCarveStep({ type }: CarveEvent): boolean {
+  return type === 'carve' || type === 'backtrack' || type === 'complete';
+}
+
 export class Runner {
   private session!: RunnerSessionInput;
   private workingMaze!: MazeGrid;
@@ -137,6 +168,8 @@ export class Runner {
 
   private trackA!: MouseTrackState;
   private trackB: MouseTrackState | null = null;
+  /** Where the last step back started from, close behind it */
+  private checkpoint: Checkpoint | null = null;
 
   private accumulator = 0;
   private rafId: number | null = null;
@@ -155,17 +188,13 @@ export class Runner {
     this.stopLoop();
     this.session = session;
     this.accumulator = 0;
-
-    this.trackA = this.createTrack('A', session.solverA);
-    this.trackB = session.solverB ? this.createTrack('B', session.solverB) : null;
+    this.createTracks();
 
     const animateCarve = Boolean(options.animateCarve) && session.carveEvents.length > 0;
     const isInstant = SPEED_OPTIONS[this.speedIndex].isInstant;
 
     if (animateCarve && !isInstant) {
-      this.workingMaze = createMazeGrid(session.finalMaze.width, session.finalMaze.height, ALL_WALLS);
-      this.carveCursor = 0;
-      this.carveHeadCell = -1;
+      this.closeAllWalls();
       this.phase = 'carving';
       this.callbacks.onMazeReset?.(this.workingMaze);
       this.isPlaying = true;
@@ -202,8 +231,7 @@ export class Runner {
       solverA,
       solverB,
     };
-    this.trackA = this.createTrack('A', solverA);
-    this.trackB = solverB ? this.createTrack('B', solverB) : null;
+    this.createTracks();
 
     // Carving goes on, because the mice only start after it.
     if (this.phase !== 'carving') {
@@ -323,6 +351,24 @@ export class Runner {
   }
 
   /**
+   * Go back exactly 1 step and pause there. Everything is then as it was when the run first got to that step. While the
+   * maze is being carved, this closes the wall that was opened last.
+   */
+  stepBackward(): void {
+    if (this.phase === 'ready') return;
+    this.stopLoop();
+    this.isPlaying = false;
+    this.accumulator = 0;
+
+    if (this.phase === 'carving') {
+      this.stepCarveBack();
+    } else {
+      this.goBackTo(Math.max(0, this.getSolveStep() - 1));
+    }
+    this.emitUpdate();
+  }
+
+  /**
    * Restart current phase back to step 0 (paused so user can Play or Step Forward).
    */
   restart(): void {
@@ -331,9 +377,7 @@ export class Runner {
     this.accumulator = 0;
 
     if (this.phase === 'carving') {
-      this.workingMaze = createMazeGrid(this.session.finalMaze.width, this.session.finalMaze.height, ALL_WALLS);
-      this.carveCursor = 0;
-      this.carveHeadCell = -1;
+      this.closeAllWalls();
       this.callbacks.onMazeReset?.(this.workingMaze);
       this.emitUpdate();
       return;
@@ -389,7 +433,7 @@ export class Runner {
     const totalA = this.trackA.events.length;
     const totalB = this.trackB ? this.trackB.events.length : 0;
     const solveStepTotal = Math.max(totalA, totalB);
-    const solveStepCurrent = Math.max(this.trackA.cursor, this.trackB ? this.trackB.cursor : 0);
+    const solveStepCurrent = this.getSolveStep();
     const solveProgress = solveStepTotal > 0 ? Math.min(1, solveStepCurrent / solveStepTotal) : 0;
 
     return {
@@ -414,6 +458,14 @@ export class Runner {
 
   destroy(): void {
     this.stopLoop();
+  }
+
+  /** Mice for the runs of this session, waiting at Start */
+  private createTracks(): void {
+    const { solverA, solverB } = this.session;
+    this.trackA = this.createTrack('A', solverA);
+    this.trackB = solverB ? this.createTrack('B', solverB) : null;
+    this.checkpoint = null;
   }
 
   private createTrack(slot: 'A' | 'B', output: SolverRunOutput): MouseTrackState {
@@ -517,6 +569,34 @@ export class Runner {
     }
   }
 
+  /** Both mice take their steps together, and the one with the shorter run waits at its end. */
+  private getSolveStep(): number {
+    return Math.max(this.trackA.cursor, this.trackB?.cursor ?? 0);
+  }
+
+  /**
+   * Put both mice where they were at an earlier step. A step can't be undone, so this plays the run again: from a
+   * checkpoint, because the last steps of a long run would otherwise all take as long as the whole run.
+   */
+  private goBackTo(step: number): void {
+    const distance = step - (this.checkpoint?.step ?? Infinity);
+    if (distance < 0 || distance > CHECKPOINT_DISTANCE) this.checkpoint = this.createCheckpoint(step);
+    const { step: from, trackA, trackB } = this.checkpoint!;
+
+    this.trackA = copyTrack(trackA);
+    this.trackB = trackB && copyTrack(trackB);
+    if (step > from) this.advanceSolvers(step - from);
+    this.phase = step === 0 ? 'ready' : 'solving';
+  }
+
+  /** As far before `step` as a checkpoint may be, so that it also serves the steps back that follow. */
+  private createCheckpoint(step: number): Checkpoint {
+    const from = Math.max(0, step - CHECKPOINT_DISTANCE);
+    this.resetSolverTracks();
+    if (from > 0) this.advanceSolvers(from);
+    return { step: from, trackA: copyTrack(this.trackA), trackB: this.trackB && copyTrack(this.trackB) };
+  }
+
   private startLoop(): void {
     if (this.rafId !== null) return;
     this.lastFrameTime = performance.now();
@@ -574,27 +654,47 @@ export class Runner {
     }
   }
 
+  /** The maze before anything is carved */
+  private closeAllWalls(): void {
+    const { width, height } = this.session.finalMaze;
+    this.workingMaze = createMazeGrid(width, height, ALL_WALLS);
+    this.carveCursor = 0;
+    this.carveHeadCell = -1;
+  }
+
+  /** Play the next carve event, and add the two cells to `carvedPairs` if it opens the wall between them. */
+  private playCarveEvent(carvedPairs: Array<[number, number]>): CarveEvent {
+    const ev = this.session.carveEvents[this.carveCursor++];
+    if (ev.type === 'visit') {
+      this.carveHeadCell = ev.cell;
+    } else if (ev.type === 'complete') {
+      this.carveHeadCell = -1;
+    } else {
+      this.carveHeadCell = ev.to;
+      if (ev.type === 'carve') {
+        carveBetween(this.workingMaze, ev.from, ev.to);
+        carvedPairs.push([ev.from, ev.to]);
+      }
+    }
+    return ev;
+  }
+
+  private stepCarveBack(): void {
+    const events = this.session.carveEvents;
+    let target = Math.max(0, this.carveCursor - 1);
+    while (target > 0 && !endsCarveStep(events[target - 1])) target--;
+
+    this.closeAllWalls();
+    while (this.carveCursor < target) this.playCarveEvent([]);
+    this.callbacks.onMazeReset?.(this.workingMaze);
+  }
+
   private stepCarveOnce(): void {
     const events = this.session.carveEvents;
     const carvedPairs: Array<[number, number]> = [];
 
     while (this.carveCursor < events.length) {
-      const ev = events[this.carveCursor++];
-      if (ev.type === 'visit') {
-        this.carveHeadCell = ev.cell;
-      } else if (ev.type === 'carve') {
-        carveBetween(this.workingMaze, ev.from, ev.to);
-        carvedPairs.push([ev.from, ev.to]);
-        this.carveHeadCell = ev.to;
-        break;
-      } else if (ev.type === 'backtrack') {
-        this.carveHeadCell = ev.to;
-        break;
-      } else if (ev.type === 'complete') {
-        this.carveHeadCell = -1;
-        this.phase = 'ready';
-        break;
-      }
+      if (endsCarveStep(this.playCarveEvent(carvedPairs))) break;
     }
 
     if (carvedPairs.length > 0) {
@@ -612,19 +712,8 @@ export class Runner {
     let processed = 0;
 
     while (this.carveCursor < events.length && processed < eventBudget) {
-      const ev = events[this.carveCursor++];
+      this.playCarveEvent(carvedPairs);
       processed++;
-      if (ev.type === 'visit') {
-        this.carveHeadCell = ev.cell;
-      } else if (ev.type === 'carve') {
-        carveBetween(this.workingMaze, ev.from, ev.to);
-        carvedPairs.push([ev.from, ev.to]);
-        this.carveHeadCell = ev.to;
-      } else if (ev.type === 'backtrack') {
-        this.carveHeadCell = ev.to;
-      } else if (ev.type === 'complete') {
-        this.carveHeadCell = -1;
-      }
     }
 
     if (carvedPairs.length > 0) {

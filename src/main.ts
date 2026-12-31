@@ -307,6 +307,10 @@ function bootstrap(): void {
         if (!pendingRuns) runner.stepForward();
       },
 
+      onStepBackward() {
+        if (!pendingRuns) runner.stepBackward();
+      },
+
       onRestart() {
         if (!pendingRuns) runner.restart();
       },

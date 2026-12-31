@@ -396,6 +396,61 @@ describe('Choosing the number of routes in the app', () => {
   });
 });
 
+describe('Stepping back in the app', () => {
+  const back = () => $<HTMLButtonElement>('#mz-step-backward');
+  const forward = () => $<HTMLButtonElement>('#mz-step-forward');
+  const counter = () => $('#mz-step-counter').textContent;
+  const press = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key, code: key }));
+
+  it('has a button and two keys for it, and turns the button off where nothing is before', async () => {
+    await openApp('#seed=back&size=small&solverA=astar&solverB=bfs');
+    expect([back().disabled, forward().disabled]).toEqual([true, false]);
+
+    $('#mz-skip-end').click();
+    expect([back().disabled, forward().disabled]).toEqual([false, true]);
+    const total = Number(counter()!.split(' / ')[1]);
+    back().click();
+    expect(counter()).toBe(`Event ${total - 1} / ${total}`);
+    expect($('#mz-phase-badge').textContent).toBe('Paused');
+    expect(forward().disabled).toBe(false);
+    press('ArrowLeft');
+    press(',');
+    expect(counter()).toBe(`Event ${total - 3} / ${total}`);
+
+    $('#mz-restart').click();
+    forward().click();
+    back().click();
+    expect(counter()).toBe(`0 / ${total}`);
+    expect(statusA()).toBe('Ready');
+    expect(back().disabled).toBe(true);
+  });
+
+  it('keeps both step buttons off while an AI mouse waits for its run, whatever else is pressed', async () => {
+    const requests = await openApp('#seed=wait&size=small&solverA=mauze-ai&solverB=bfs');
+    $('#mz-pov').click(); // Updates the panel
+    expect([back().disabled, forward().disabled]).toEqual([true, true]);
+    requests[0].succeed();
+    await vi.waitFor(() => expect(loadingRow().classList.contains('hidden')).toBe(true));
+    expect([back().disabled, forward().disabled]).toEqual([true, false]);
+  });
+
+  it('works while the maze is being carved', async () => {
+    await openApp('#seed=carve&size=small&solverA=astar&solverB=none');
+    $('#mz-animate-carve').click();
+    $('#mz-new-maze').click();
+    expect(back().disabled).toBe(true);
+    forward().click();
+    const first = counter();
+    expect(back().disabled).toBe(false);
+    forward().click();
+    back().click();
+    expect(counter()).toBe(first);
+    back().click();
+    expect(counter()).toMatch(/^0 /);
+    expect(back().disabled).toBe(true);
+  });
+});
+
 describe('Mouse POV in the app', () => {
   const povCheckbox = () => $<HTMLInputElement>('#mz-pov');
   const isVisible = (selector: string) => !$(selector).classList.contains('hidden');
