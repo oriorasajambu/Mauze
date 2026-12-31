@@ -17,6 +17,9 @@ export interface WorldHoverInfo {
   screenY: number;
 }
 
+/** A finger or mouse that moves less than this, in pixels, is a tap or the start of a pinch and not a drag. */
+const DRAG_THRESHOLD = 6;
+
 export class Camera {
   private offsetX = 0;
   private offsetY = 0;
@@ -28,6 +31,7 @@ export class Camera {
   private viewportHeight = 600;
 
   private readonly onChangeListeners = new Set<() => void>();
+  private readonly onDragListeners = new Set<() => void>();
   private readonly onHoverListeners = new Set<(info: WorldHoverInfo | null) => void>();
 
   getState(): CameraState {
@@ -48,6 +52,12 @@ export class Camera {
     return () => this.onChangeListeners.delete(listener);
   }
 
+  /** Tells once per drag that someone moves the view by hand. */
+  onDrag(listener: () => void): () => void {
+    this.onDragListeners.add(listener);
+    return () => this.onDragListeners.delete(listener);
+  }
+
   onHover(listener: (info: WorldHoverInfo | null) => void): () => void {
     this.onHoverListeners.add(listener);
     return () => this.onHoverListeners.delete(listener);
@@ -55,6 +65,12 @@ export class Camera {
 
   private emitChange(): void {
     for (const fn of this.onChangeListeners) {
+      fn();
+    }
+  }
+
+  private emitDrag(): void {
+    for (const fn of this.onDragListeners) {
       fn();
     }
   }
@@ -132,6 +148,41 @@ export class Camera {
     this.emitChange();
   }
 
+  getViewport(): { width: number; height: number } {
+    return { width: this.viewportWidth, height: this.viewportHeight };
+  }
+
+  /** The place in the world that is in the middle of the view */
+  getCenter(): { x: number; y: number } {
+    return this.screenToWorld(this.viewportWidth * 0.5, this.viewportHeight * 0.5);
+  }
+
+  /**
+   * The nearest place to `center` where the view shows no more than `margin` beyond the edges of the world. If all of the
+   * world fits in the view, that is its middle.
+   */
+  keepInside(center: { x: number; y: number }, zoom: number, margin: number): { x: number; y: number } {
+    const keep = (value: number, world: number, viewport: number) => {
+      const nearest = viewport / 2 / zoom - margin;
+      return nearest * 2 >= world ? world / 2 : Math.min(world - nearest, Math.max(nearest, value));
+    };
+    return {
+      x: keep(center.x, this.worldWidth, this.viewportWidth),
+      y: keep(center.y, this.worldHeight, this.viewportHeight),
+    };
+  }
+
+  moveTo(center: { x: number; y: number }, zoom: number): void {
+    const offsetX = this.viewportWidth * 0.5 - center.x * zoom;
+    const offsetY = this.viewportHeight * 0.5 - center.y * zoom;
+    const isSame = zoom === this.zoom && Math.abs(offsetX - this.offsetX) < 1e-3 && Math.abs(offsetY - this.offsetY) < 1e-3;
+    if (isSame) return; // Nothing to draw again
+    this.zoom = zoom;
+    this.offsetX = offsetX;
+    this.offsetY = offsetY;
+    this.emitChange();
+  }
+
   screenToWorld(screenX: number, screenY: number): { x: number; y: number } {
     return {
       x: (screenX - this.offsetX) / this.zoom,
@@ -167,6 +218,8 @@ export class Camera {
   attach(element: HTMLElement): () => void {
     const activePointers = new Map<number, { x: number; y: number }>();
     let lastPinchDist = 0;
+    /** Where the only finger went down, until it has moved far enough to be a drag */
+    let dragOrigin: { x: number; y: number } | null = null;
 
     element.style.touchAction = 'none';
     element.style.cursor = 'grab';
@@ -194,6 +247,7 @@ export class Camera {
       element.setPointerCapture(e.pointerId);
       element.style.cursor = 'grabbing';
 
+      dragOrigin = activePointers.size === 1 ? pos : null;
       if (activePointers.size === 2) {
         const pts = Array.from(activePointers.values());
         lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
@@ -217,6 +271,10 @@ export class Camera {
         const dx = pos.x - prev.x;
         const dy = pos.y - prev.y;
         activePointers.set(e.pointerId, pos);
+        if (dragOrigin && Math.hypot(pos.x - dragOrigin.x, pos.y - dragOrigin.y) > DRAG_THRESHOLD) {
+          dragOrigin = null;
+          this.emitDrag();
+        }
         this.panBy(dx, dy);
       } else if (activePointers.size === 2) {
         activePointers.set(e.pointerId, pos);
@@ -241,6 +299,7 @@ export class Camera {
         lastPinchDist = 0;
       } else if (activePointers.size === 1) {
         lastPinchDist = 0;
+        [dragOrigin] = activePointers.values();
       }
     };
 

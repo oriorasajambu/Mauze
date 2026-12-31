@@ -39,7 +39,8 @@ export interface ControlsCallbacks {
   onRandomizeMaze: () => void;
   onToggleAnimateCarve: (enabled: boolean) => void;
   onTogglePov: (enabled: boolean) => void;
-  onSelectPovMouse: (slot: MouseTrackState['slot']) => void;
+  onToggleFollow: (enabled: boolean) => void;
+  onSelectMouse: (slot: MouseTrackState['slot']) => void;
   onSelectSolverA: (solverId: string) => void;
   onSelectSolverB: (solverId: string) => void;
   onUploadSafetensorsFile: (file: File) => void;
@@ -48,6 +49,7 @@ export interface ControlsCallbacks {
   onReleaseMice: () => void;
   onTogglePlayPause: () => void;
   onStepForward: () => void;
+  onStepBackward: () => void;
   onRestart: () => void;
   onSkipToEnd: () => void;
   onSpeedChange: (speedIndex: number) => void;
@@ -154,8 +156,10 @@ export class Controls {
   private readonly genSelect: HTMLSelectElement;
   private readonly animateCarveCheckbox: HTMLInputElement;
   private readonly povCheckbox: HTMLInputElement;
-  private readonly povPicker: HTMLElement;
-  private readonly povButtons: Record<MouseTrackState['slot'], HTMLButtonElement>;
+  private readonly followCheckbox: HTMLInputElement;
+  private readonly followHint: HTMLElement;
+  private readonly mousePicker: HTMLElement;
+  private readonly mouseButtons: Record<MouseTrackState['slot'], HTMLButtonElement>;
   private readonly solverASelect: HTMLSelectElement;
   private readonly solverBSelect: HTMLSelectElement;
 
@@ -174,6 +178,7 @@ export class Controls {
   private readonly releaseBtn: HTMLButtonElement;
   private readonly playPauseBtn: HTMLButtonElement;
   private readonly playPauseLabel: HTMLElement;
+  private readonly stepBackBtn: HTMLButtonElement;
   private readonly stepBtn: HTMLButtonElement;
   private readonly restartBtn: HTMLButtonElement;
   private readonly skipEndBtn: HTMLButtonElement;
@@ -221,6 +226,11 @@ export class Controls {
   private readonly logitsValuesA: HTMLElement;
   private readonly logitsRowB: HTMLElement;
   private readonly logitsValuesB: HTMLElement;
+
+  private isLoading = false;
+  /** Where the playback is, so that a button with nothing left to do is off */
+  private isAtFirstStep = true;
+  private isAtLastStep = false;
 
   private readonly thoughtViews: Record<MouseTrackState['slot'], ThoughtsView>;
   private readonly toastEl: HTMLElement;
@@ -407,10 +417,18 @@ export class Controls {
               </label>
             </div>
 
-            <div id="mz-pov-picker" class="hidden">
+            <div class="flex items-center justify-between gap-2">
+              <span id="mz-follow-hint" role="status" class="text-[11px] text-slate-400"></span>
+              <label id="mz-follow-toggle" class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer" title="Keep the view on one mouse, at 1x speed">
+                <input id="mz-follow" type="checkbox" class="rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500/40 cursor-pointer" />
+                <span>Follow Mouse</span>
+              </label>
+            </div>
+
+            <div id="mz-mouse-picker" class="hidden">
               <div role="group" aria-label="Mouse to watch" class="grid grid-cols-2 gap-1.5">
-                <button id="mz-pov-a" type="button"><span class="inline-block w-2 h-2 rounded-full bg-sky-400 mr-1.5"></span>Mouse A</button>
-                <button id="mz-pov-b" type="button"><span class="inline-block w-2 h-2 rounded-full bg-orange-400 mr-1.5"></span>Mouse B</button>
+                <button id="mz-pick-a" type="button"><span class="inline-block w-2 h-2 rounded-full bg-sky-400 mr-1.5"></span>Mouse A</button>
+                <button id="mz-pick-b" type="button"><span class="inline-block w-2 h-2 rounded-full bg-orange-400 mr-1.5"></span>Mouse B</button>
               </div>
             </div>
 
@@ -457,17 +475,21 @@ export class Controls {
               <div id="mz-progress-fill" class="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-[width] duration-75" style="width: 0%"></div>
             </div>
 
-            <div class="grid grid-cols-4 gap-1.5">
+            <div class="grid grid-cols-5 gap-1.5 whitespace-nowrap">
               <button id="mz-play-pause" type="button" title="Play / Pause (Space)"
                 class="col-span-2 py-1.5 px-2.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition flex items-center justify-center gap-1.5 cursor-pointer">
                 <span id="mz-play-pause-label">Play</span>
               </button>
+              <button id="mz-step-backward" type="button" title="Step Back 1 Event (Left Arrow)"
+                class="py-1.5 px-1 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+                Step −1
+              </button>
               <button id="mz-step-forward" type="button" title="Step Forward 1 Event (Right Arrow)"
-                class="py-1.5 px-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+                class="py-1.5 px-1 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
                 Step +1
               </button>
               <button id="mz-restart" type="button" title="Restart Playback from Step 0 (R)"
-                class="py-1.5 px-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+                class="py-1.5 px-1 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
                 Restart
               </button>
             </div>
@@ -769,10 +791,12 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.genSelect = root.querySelector('#mz-gen-select') as HTMLSelectElement;
     this.animateCarveCheckbox = root.querySelector('#mz-animate-carve') as HTMLInputElement;
     this.povCheckbox = root.querySelector('#mz-pov') as HTMLInputElement;
-    this.povPicker = root.querySelector('#mz-pov-picker') as HTMLElement;
-    this.povButtons = {
-      A: root.querySelector('#mz-pov-a') as HTMLButtonElement,
-      B: root.querySelector('#mz-pov-b') as HTMLButtonElement,
+    this.followCheckbox = root.querySelector('#mz-follow') as HTMLInputElement;
+    this.followHint = root.querySelector('#mz-follow-hint') as HTMLElement;
+    this.mousePicker = root.querySelector('#mz-mouse-picker') as HTMLElement;
+    this.mouseButtons = {
+      A: root.querySelector('#mz-pick-a') as HTMLButtonElement,
+      B: root.querySelector('#mz-pick-b') as HTMLButtonElement,
     };
     this.solverASelect = root.querySelector('#mz-solver-a') as HTMLSelectElement;
     this.solverBSelect = root.querySelector('#mz-solver-b') as HTMLSelectElement;
@@ -793,6 +817,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.releaseBtn = root.querySelector('#mz-release-btn') as HTMLButtonElement;
     this.playPauseBtn = root.querySelector('#mz-play-pause') as HTMLButtonElement;
     this.playPauseLabel = root.querySelector('#mz-play-pause-label') as HTMLElement;
+    this.stepBackBtn = root.querySelector('#mz-step-backward') as HTMLButtonElement;
     this.stepBtn = root.querySelector('#mz-step-forward') as HTMLButtonElement;
     this.restartBtn = root.querySelector('#mz-restart') as HTMLButtonElement;
     this.skipEndBtn = root.querySelector('#mz-skip-end') as HTMLButtonElement;
@@ -903,8 +928,9 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     });
 
     this.povCheckbox.addEventListener('change', () => callbacks.onTogglePov(this.povCheckbox.checked));
-    this.povButtons.A.addEventListener('click', () => callbacks.onSelectPovMouse('A'));
-    this.povButtons.B.addEventListener('click', () => callbacks.onSelectPovMouse('B'));
+    this.followCheckbox.addEventListener('change', () => callbacks.onToggleFollow(this.followCheckbox.checked));
+    this.mouseButtons.A.addEventListener('click', () => callbacks.onSelectMouse('A'));
+    this.mouseButtons.B.addEventListener('click', () => callbacks.onSelectMouse('B'));
 
     const submitSeed = () => {
       const trimmed = this.seedInput.value.trim();
@@ -1008,6 +1034,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
 
     this.releaseBtn.addEventListener('click', () => callbacks.onReleaseMice());
     this.playPauseBtn.addEventListener('click', () => callbacks.onTogglePlayPause());
+    this.stepBackBtn.addEventListener('click', () => callbacks.onStepBackward());
     this.stepBtn.addEventListener('click', () => callbacks.onStepForward());
     this.restartBtn.addEventListener('click', () => callbacks.onRestart());
     this.skipEndBtn.addEventListener('click', () => callbacks.onSkipToEnd());
@@ -1099,6 +1126,9 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       } else if (e.code === 'ArrowRight' || e.key === '.') {
         e.preventDefault();
         callbacks.onStepForward();
+      } else if (e.code === 'ArrowLeft' || e.key === ',') {
+        e.preventDefault();
+        callbacks.onStepBackward();
       } else if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
         callbacks.onRestart();
@@ -1156,17 +1186,17 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.solverLoadingRow.classList.toggle('hidden', !loading);
     this.solverLoadingRow.classList.toggle('flex', loading);
     this.solverLoadingLabel.textContent = message ?? '';
-    const held = [
-      this.releaseBtn,
-      this.playPauseBtn,
-      this.stepBtn,
-      this.restartBtn,
-      this.skipEndBtn,
-      this.exportBtn,
-    ];
+    const held = [this.releaseBtn, this.playPauseBtn, this.restartBtn, this.skipEndBtn, this.exportBtn];
     for (const button of held) {
       button.disabled = loading;
     }
+    this.isLoading = loading;
+    this.updateStepButtons();
+  }
+
+  private updateStepButtons(): void {
+    this.stepBackBtn.disabled = this.isLoading || this.isAtFirstStep;
+    this.stepBtn.disabled = this.isLoading || this.isAtLastStep;
   }
 
   populateGenerators(generators: MazeGeneratorPlugin[], selectedId: string): void {
@@ -1313,6 +1343,21 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     }, 3200);
   }
 
+  /** Show which mouse is picked, or null while there is nothing to pick one for. */
+  showPickedMouse(picked: MouseTrackState['slot'] | null): void {
+    this.mousePicker.classList.toggle('hidden', !picked);
+    for (const slot of ['A', 'B'] as const) {
+      this.mouseButtons[slot].className = `${choiceButtonClass(slot === picked)} text-xs font-semibold`;
+      this.mouseButtons[slot].setAttribute('aria-pressed', String(slot === picked));
+    }
+  }
+
+  /** Whether Follow Mouse is on, and what it is waiting for, if anything */
+  showFollow(isOn: boolean, hint: string): void {
+    this.followCheckbox.checked = isOn;
+    if (this.followHint.textContent !== hint) this.followHint.textContent = hint;
+  }
+
   /**
    * Fast O(1) HUD refresh called on playback frames. `watchedSlot` is the mouse that Mouse POV shows, if it is on.
    */
@@ -1348,8 +1393,9 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       this.progressBarFill.style.width = '100%';
     }
 
-    this.stepBtn.disabled = phase === 'finished';
-    this.stepBtn.classList.toggle('opacity-45', phase === 'finished');
+    this.isAtFirstStep = phase === 'ready' || (phase === 'carving' && snapshot.carveCursor === 0);
+    this.isAtLastStep = phase === 'finished';
+    this.updateStepButtons();
 
     this.colHeaderA.textContent = this.shortLabel(trackA.solverName);
     if (trackB) {
@@ -1361,11 +1407,6 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     }
     this.legendMouseAItem.classList.toggle('hidden', watchedSlot === 'B');
     this.legendMouseBItem.classList.toggle('hidden', !trackB || watchedSlot === 'A');
-    this.povPicker.classList.toggle('hidden', !trackB || !watchedSlot);
-    for (const slot of ['A', 'B'] as const) {
-      this.povButtons[slot].className = `${choiceButtonClass(slot === watchedSlot)} text-xs font-semibold`;
-      this.povButtons[slot].setAttribute('aria-pressed', String(slot === watchedSlot));
-    }
 
     const statusA = describeTrackStatus(trackA);
     this.metricStatusA.textContent = statusA.text;

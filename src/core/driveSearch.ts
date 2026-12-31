@@ -16,11 +16,15 @@ export interface DriveGoal {
   limit?: number;
 }
 
+/**
+ * Two drives that differ by less take the same time. It is far more than the rounding of a sum of seconds, and far less than
+ * any two drives differ by that don't take the same.
+ */
+export const SAME_TIME = 1e-9;
+
 const NO_STEP = -1;
 const NOT_WAITING = -1;
 const FINAL = -2;
-/** Far more than the rounding of a sum of seconds, and far less than any two drives differ by that don't take the same */
-const ROUNDING = 1e-9;
 
 /**
  * Finds the quickest drives of a mouse that cuts corners, by the rules in `driving.ts`.
@@ -50,6 +54,8 @@ export class DriveSearch {
   private readonly cameFrom: Int32Array;
   /** The two sides that this straight crosses in turn, as `first * 4 + second`, or `NO_STEP` for the mouse itself */
   private readonly crossed: Int8Array;
+  /** 1 for a place that another straight ends at just as soon */
+  private readonly hasEqual: Uint8Array;
   private origin = 0;
   private targetCell = -1;
   private atLeast: Float64Array | null = null;
@@ -77,13 +83,14 @@ export class DriveSearch {
     this.alongCells = Float64Array.from({ length: longest }, (_, cells) => straightSeconds(cells));
     this.alongCorners = Float64Array.from({ length: longest }, (_, corners) => straightSeconds(corners * Math.SQRT1_2));
     this.fromMiddle = Float64Array.from({ length: longest }, (_, cells) => straightSeconds(Math.max(0, cells - 0.5)));
-    this.restartAlongCells = this.alongCells.map((seconds, cells) => seconds - secondsAtTopSpeed(cells) + ROUNDING);
+    this.restartAlongCells = this.alongCells.map((seconds, cells) => seconds - secondsAtTopSpeed(cells) + SAME_TIME);
     this.restartAlongCorners = this.alongCorners.map(
-      (seconds, corners) => seconds - secondsAtTopSpeed(corners * Math.SQRT1_2) + ROUNDING,
+      (seconds, corners) => seconds - secondsAtTopSpeed(corners * Math.SQRT1_2) + SAME_TIME,
     );
     this.seconds = new Float64Array(places).fill(Infinity);
     this.cameFrom = new Int32Array(places);
     this.crossed = new Int8Array(places);
+    this.hasEqual = new Uint8Array(places);
     this.heap = new Int32Array(places);
     this.heapIndex = new Int32Array(places).fill(NOT_WAITING);
     this.totals = new Float64Array(places);
@@ -126,6 +133,20 @@ export class DriveSearch {
       if (place === this.target) return this.seconds[place];
     }
     return Infinity;
+  }
+
+  /**
+   * After `reachTarget` found a drive: whether every other one takes longer. If one doesn't, which of them a search finds
+   * depends on the order it goes in, and so on `DriveGoal.atLeast`.
+   */
+  isOnlyQuickest(): boolean {
+    const { totals, seconds, target } = this;
+    // An equal drive may still wait for its turn.
+    while (this.waiting > 0 && totals[0] < seconds[target] + SAME_TIME) this.next();
+    for (let at = target; at !== NO_STEP; at = this.cameFrom[at]) {
+      if (this.hasEqual[at] === 1) return false;
+    }
+    return true;
   }
 
   /**
@@ -281,7 +302,8 @@ export class DriveSearch {
    * One straight: out of `cell` through `first`, then `second`, then `first` again, for as long as they are open.
    *
    * It stops early where it can't be the quickest any more. If the search is done with a place on the way, it has tried a new
-   * straight from there. Even with the start that one loses, it was everywhere beyond before this one.
+   * straight from there. Even with the start that one loses, it was everywhere beyond before this one, and by more than
+   * `SAME_TIME`.
    */
   private driveAlong(
     cell: number,
@@ -301,11 +323,9 @@ export class DriveSearch {
       at += offsets[side];
       const place = at * 4 + side;
       const arrival = before + straight[openings];
-      if (heapIndex[place] === FINAL) {
-        if (arrival > seconds[place] + restart[openings]) return;
-      } else if (arrival < seconds[place]) {
-        this.reach(place, arrival, from, crossed);
-      }
+      if (heapIndex[place] === FINAL && arrival > seconds[place] + restart[openings]) return;
+      // One that is only just as quick changes nothing here, but `reach` notes it.
+      if (arrival < seconds[place] + SAME_TIME) this.reach(place, arrival, from, crossed);
       // On into the middle of the target, without a new start for the last half cell
       if (at === targetCell && first === second) {
         const whole = from === NO_STEP ? this.alongCells[openings] : this.fromMiddle[openings + 1];
@@ -316,7 +336,9 @@ export class DriveSearch {
   }
 
   private reach(place: number, seconds: number, from: number, crossed: number): void {
-    if (seconds >= this.seconds[place] || this.heapIndex[place] === FINAL) return;
+    const saved = this.seconds[place] - seconds;
+    if (saved > -SAME_TIME) this.hasEqual[place] = saved < SAME_TIME ? 1 : 0;
+    if (saved <= 0 || this.heapIndex[place] === FINAL) return;
     const total = this.atLeast === null ? seconds : seconds + this.atLeast[place];
     if (total >= this.limit) return;
     this.seconds[place] = seconds;

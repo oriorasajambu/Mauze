@@ -1,6 +1,6 @@
 export const COACHMARKS_STORAGE_KEY = 'mauze:coachmarks';
 /** Raise it together with the `addedIn` of a new step. People who finished an older tour then see only that step, once. */
-export const COACHMARKS_VERSION = 3;
+export const COACHMARKS_VERSION = 4;
 
 export type CoachmarksStatus = 'completed' | 'skipped';
 
@@ -95,6 +95,16 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     addedIn: 2,
   },
   {
+    id: 'follow-mouse',
+    targetSelector: '#mz-follow-toggle',
+    preferredPlacement: 'right',
+    mobilePlacement: 'bottom',
+    title: 'Follow Mouse',
+    body: 'Tick Follow Mouse to zoom in on one mouse and glide along with it at 1x speed. With two mice, pick Mouse A or Mouse B. Drag the maze or press Fit View to let go.',
+    note: 'A faster speed lets go too, until you are back at 1x. A* and BFS jump between branches, so the view stays wider for them.',
+    addedIn: 4,
+  },
+  {
     id: 'release-mice',
     targetSelector: '#mz-release-btn',
     preferredPlacement: 'right',
@@ -108,7 +118,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'right',
     mobilePlacement: 'top',
     title: 'Playback & Speed',
-    body: 'Play/Pause (Space), step one event forward (→ or .), restart (R), scrub speed from 1x to Instant, or jump directly to the outcome with Skip to End.',
+    body: 'Play/Pause (Space), step one event forward (→ or .) or back (← or ,), restart (R), scrub speed from 1x to Instant, or jump directly to the outcome with Skip to End.',
   },
   {
     id: 'telemetry',
@@ -202,7 +212,7 @@ export function markCoachmarksSeen(status: CoachmarksStatus): void {
   }
 }
 
-function prefersReducedMotion(): boolean {
+export function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
     return false;
   }
