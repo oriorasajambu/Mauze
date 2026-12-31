@@ -48,6 +48,7 @@ export interface ControlsCallbacks {
   onReleaseMice: () => void;
   onTogglePlayPause: () => void;
   onStepForward: () => void;
+  onStepBackward: () => void;
   onRestart: () => void;
   onSkipToEnd: () => void;
   onSpeedChange: (speedIndex: number) => void;
@@ -174,6 +175,7 @@ export class Controls {
   private readonly releaseBtn: HTMLButtonElement;
   private readonly playPauseBtn: HTMLButtonElement;
   private readonly playPauseLabel: HTMLElement;
+  private readonly stepBackBtn: HTMLButtonElement;
   private readonly stepBtn: HTMLButtonElement;
   private readonly restartBtn: HTMLButtonElement;
   private readonly skipEndBtn: HTMLButtonElement;
@@ -221,6 +223,11 @@ export class Controls {
   private readonly logitsValuesA: HTMLElement;
   private readonly logitsRowB: HTMLElement;
   private readonly logitsValuesB: HTMLElement;
+
+  private isLoading = false;
+  /** Where the playback is, so that a button with nothing left to do is off */
+  private isAtFirstStep = true;
+  private isAtLastStep = false;
 
   private readonly thoughtViews: Record<MouseTrackState['slot'], ThoughtsView>;
   private readonly toastEl: HTMLElement;
@@ -457,17 +464,21 @@ export class Controls {
               <div id="mz-progress-fill" class="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-[width] duration-75" style="width: 0%"></div>
             </div>
 
-            <div class="grid grid-cols-4 gap-1.5">
+            <div class="grid grid-cols-5 gap-1.5 whitespace-nowrap">
               <button id="mz-play-pause" type="button" title="Play / Pause (Space)"
                 class="col-span-2 py-1.5 px-2.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition flex items-center justify-center gap-1.5 cursor-pointer">
                 <span id="mz-play-pause-label">Play</span>
               </button>
+              <button id="mz-step-backward" type="button" title="Step Back 1 Event (Left Arrow)"
+                class="py-1.5 px-1 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+                Step −1
+              </button>
               <button id="mz-step-forward" type="button" title="Step Forward 1 Event (Right Arrow)"
-                class="py-1.5 px-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+                class="py-1.5 px-1 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
                 Step +1
               </button>
               <button id="mz-restart" type="button" title="Restart Playback from Step 0 (R)"
-                class="py-1.5 px-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+                class="py-1.5 px-1 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
                 Restart
               </button>
             </div>
@@ -793,6 +804,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.releaseBtn = root.querySelector('#mz-release-btn') as HTMLButtonElement;
     this.playPauseBtn = root.querySelector('#mz-play-pause') as HTMLButtonElement;
     this.playPauseLabel = root.querySelector('#mz-play-pause-label') as HTMLElement;
+    this.stepBackBtn = root.querySelector('#mz-step-backward') as HTMLButtonElement;
     this.stepBtn = root.querySelector('#mz-step-forward') as HTMLButtonElement;
     this.restartBtn = root.querySelector('#mz-restart') as HTMLButtonElement;
     this.skipEndBtn = root.querySelector('#mz-skip-end') as HTMLButtonElement;
@@ -1008,6 +1020,7 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
 
     this.releaseBtn.addEventListener('click', () => callbacks.onReleaseMice());
     this.playPauseBtn.addEventListener('click', () => callbacks.onTogglePlayPause());
+    this.stepBackBtn.addEventListener('click', () => callbacks.onStepBackward());
     this.stepBtn.addEventListener('click', () => callbacks.onStepForward());
     this.restartBtn.addEventListener('click', () => callbacks.onRestart());
     this.skipEndBtn.addEventListener('click', () => callbacks.onSkipToEnd());
@@ -1099,6 +1112,9 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       } else if (e.code === 'ArrowRight' || e.key === '.') {
         e.preventDefault();
         callbacks.onStepForward();
+      } else if (e.code === 'ArrowLeft' || e.key === ',') {
+        e.preventDefault();
+        callbacks.onStepBackward();
       } else if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
         callbacks.onRestart();
@@ -1156,17 +1172,17 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
     this.solverLoadingRow.classList.toggle('hidden', !loading);
     this.solverLoadingRow.classList.toggle('flex', loading);
     this.solverLoadingLabel.textContent = message ?? '';
-    const held = [
-      this.releaseBtn,
-      this.playPauseBtn,
-      this.stepBtn,
-      this.restartBtn,
-      this.skipEndBtn,
-      this.exportBtn,
-    ];
+    const held = [this.releaseBtn, this.playPauseBtn, this.restartBtn, this.skipEndBtn, this.exportBtn];
     for (const button of held) {
       button.disabled = loading;
     }
+    this.isLoading = loading;
+    this.updateStepButtons();
+  }
+
+  private updateStepButtons(): void {
+    this.stepBackBtn.disabled = this.isLoading || this.isAtFirstStep;
+    this.stepBtn.disabled = this.isLoading || this.isAtLastStep;
   }
 
   populateGenerators(generators: MazeGeneratorPlugin[], selectedId: string): void {
@@ -1348,8 +1364,9 @@ save_file(model.state_dict(), "my_mouse.safetensors", metadata={"contract": "${M
       this.progressBarFill.style.width = '100%';
     }
 
-    this.stepBtn.disabled = phase === 'finished';
-    this.stepBtn.classList.toggle('opacity-45', phase === 'finished');
+    this.isAtFirstStep = phase === 'ready' || (phase === 'carving' && snapshot.carveCursor === 0);
+    this.isAtLastStep = phase === 'finished';
+    this.updateStepButtons();
 
     this.colHeaderA.textContent = this.shortLabel(trackA.solverName);
     if (trackB) {

@@ -47,7 +47,8 @@ export class ThoughtsView {
     this.shownCount = thoughts.length;
 
     const lines = wordThoughts(thoughts);
-    this.strip.textContent = lines.at(-1) ?? '';
+    const newest = lines.at(-1) ?? '';
+    if (this.strip.textContent !== newest) this.strip.textContent = newest; // Screen readers read out every change.
     this.panel.classList.toggle('hidden', lines.length === 0);
     this.list.replaceChildren(
       ...lines.map((line) => {
