@@ -3,6 +3,84 @@
 Working notes, so that anyone can pick the work up where it stopped. The finished method belongs in
 [README.md](README.md). The newest model comes first.
 
+# Genos
+
+**Outcome: Genos passed its bar.** It searches 2.1% less time than Echelon on Small and 1.8% less on Medium, averaged over 1 to 5
+routes, and plays the same games on Big and Massive. Every fast run was the quickest one. It ships with the pull request that
+holds these notes, and only the owner merges.
+
+**Genos is Echelon with weights for each part of the search:** until it knows a way to the exit, while it proves its route from the
+exit, and while it proves it from the start. On Small and on Medium each part has a row of its own.
+
+## Why this way
+
+- **One row of weights had to serve two kinds of maze.** Echelon's network is a single layer. What is the same for all lookouts of
+  a choice cancels out there, like the size of the maze or the part of the search. Weights evolved for Small alone beat close first with
+  2 to 5 routes, while Echelon loses to it with 3 to 5. But they searched about 7% longer than Echelon with one route.
+- **The conflict is in the search for the exit.** There the mouse can't know how many routes there are. The proof from the start never
+  comes with one route, so better weights for it cost nothing: Echelon with only those changed searches 1.4 to 1.6% less on
+  Small with 3 to 5 routes.
+- **It needs no new contract.** Inputs 17 and 23 name the part and input 21 the size. A hidden layer of 14 units shuts off the rows
+  that don't apply (`join` in `race_parts.py`). That makes 365 numbers.
+- **Big and Massive keep Echelon's weights.** The new proof weights made the search 1.3% longer on Big and 1.7% on Massive with 2 to 5
+  routes. Weights of their own were not tried, because a game takes 50 times as long on Big as on Small, and 600 times on Massive.
+
+## The training
+
+`race_parts.py`, with 28 candidates on half the mazes that `race.py` plays, 60 generations, and the mean of the last 15 guesses. The cost
+counts every number of routes alike. With a as the change against close first and b against Echelon, it is the mean of
+(a + b) / 2 + max(0, a) + 10 max(0, b). The 10 is there because 3 points lost with one route bought about 12 with the others in
+trials, so a small factor would have paid for that.
+
+Three seeds for each size came out alike, 1.6 to 1.7% below Echelon on Small and 1.0 to 1.3% on Medium. One was picked on mazes of
+its own, and it did well again on two more sets that nothing had used.
+
+**What didn't help**, all on `validation-` mazes:
+
+- **Going over to other weights once the mouse has seen a loop**, which means there are 3 routes or more: 0.1% on Small. Before the exit is
+  found, a loop shows up in 14% of the games with 3 routes and 39% with 5, and never with 2.
+- **Planning the proof as a tour through every place still worth a look, back to the start.** Proving from the start is 38 to 46% of the
+  search with 2 routes or more, but the tour searched as long as Echelon on Big and 2% longer on Massive.
+
+The branch `research/echelon-next` has the scripts and all the tables.
+
+## The final comparison for Genos
+
+Played on new `compare-genos-` mazes, against Echelon and the close-first rule. The seconds are for exploring plus driving back, with
+95% intervals for the changes. Solve times are means over 30 mazes on a 2-core cloud machine.
+
+| | Routes | Search time: Echelon, close first, Genos | Genos against Echelon | Genos against close first | Solve time: Echelon, Genos |
+| --- | --- | --- | --- | --- | --- |
+| Small, 1,000 | 1 | 55.1, 58.2, 55.0 s | −0.21% (−0.93% to +0.51%) | −5.49% (−6.47% to −4.50%) | 2.7, 3.2 ms |
+|  | 2 | 40.9, 40.6, 40.0 s | −2.32% (−3.01% to −1.64%) | −1.42% (−2.36% to −0.47%) | 1.9, 2.6 ms |
+|  | 3 | 40.4, 39.3, 39.2 s | −2.77% (−3.51% to −2.03%) | −0.28% (−1.31% to +0.74%) | 2.3, 2.7 ms |
+|  | 4 | 41.3, 40.3, 40.2 s | −2.65% (−3.38% to −1.92%) | −0.20% (−1.20% to +0.79%) | 2.3, 2.9 ms |
+|  | 5 | 41.4, 40.2, 40.3 s | −2.69% (−3.42% to −1.96%) | +0.24% (−0.75% to +1.23%) | 1.5, 1.9 ms |
+| Medium, 1,000 | 1 | 201.1, 224.2, 200.4 s | −0.33% (−0.77% to +0.11%) | −10.59% (−11.53% to −9.67%) | 7.3, 8.0 ms |
+|  | 2 | 146.7, 151.8, 143.1 s | −2.41% (−3.24% to −1.61%) | −5.68% (−6.75% to −4.57%) | 6.2, 6.4 ms |
+|  | 3 | 148.5, 152.6, 145.4 s | −2.09% (−2.88% to −1.28%) | −4.70% (−5.82% to −3.54%) | 7.3, 7.7 ms |
+|  | 4 | 152.1, 154.5, 148.9 s | −2.14% (−2.97% to −1.31%) | −3.61% (−4.74% to −2.47%) | 7.4, 8.5 ms |
+|  | 5 | 153.3, 155.3, 149.9 s | −2.22% (−3.02% to −1.42%) | −3.44% (−4.55% to −2.29%) | 7.5, 8.8 ms |
+| Big, 500 | 1 | 673.9, 783.1, 673.9 s | the same games | −13.95% (−15.53% to −12.32%) | 37.9, 41.0 ms |
+|  | 2 | 475.3, 494.5, 475.3 s | the same games | −3.88% (−5.81% to −1.82%) | 37.3, 38.7 ms |
+|  | 3 | 485.8, 500.4, 485.8 s | the same games | −2.92% (−4.92% to −0.78%) | 41.2, 42.8 ms |
+|  | 4 | 505.1, 514.5, 505.1 s | the same games | −1.81% (−3.93% to +0.43%) | 41.3, 43.5 ms |
+|  | 5 | 511.9, 518.8, 511.9 s | the same games | −1.34% (−3.55% to +1.00%) | 45.7, 48.1 ms |
+| Massive, 200 | 1 | 2,244.3, 2,811.5, 2,244.3 s | the same games | −20.18% (−22.98% to −17.34%) | 333.2, 349.0 ms |
+|  | 2 | 1,622.9, 1,792.7, 1,622.9 s | the same games | −9.47% (−14.66% to −4.52%) | 408.6, 419.8 ms |
+|  | 3 | 1,657.2, 1,774.0, 1,657.2 s | the same games | −6.58% (−10.40% to −2.39%) | 469.1, 505.0 ms |
+|  | 4 | 1,703.8, 1,863.8, 1,703.8 s | the same games | −8.58% (−13.20% to −3.91%) | 400.8, 413.4 ms |
+|  | 5 | 1,721.7, 1,891.0, 1,721.7 s | the same games | −8.95% (−13.49% to −4.36%) | 418.6, 422.3 ms |
+
+| The bar | Genos | |
+| --- | --- | --- |
+| Solves every maze, and every fast run is the quickest | all 13,500 | passes |
+| No slower than Echelon with any size and route count, within the interval | quicker in all 10 cells on Small and Medium, though with one route the interval includes zero; the same games on Big and Massive | passes |
+| Quicker than close first on average at each size | −1.4% on Small, −5.6% on Medium, −4.8% on Big and −10.8% on Massive | passes |
+
+**On Small with 3 to 5 routes Genos is level with close first**, no longer behind it like Echelon, but not ahead either.
+Its larger network makes a Massive maze take 4% longer to solve.
+
 # Fluxion
 
 **Outcome: Fluxion passed its bar.** Every fast run was the quickest one, and with 2 to 5 routes it searched 4 to 13% longer

@@ -116,7 +116,7 @@ export const DEFAULT_COACHMARK_STEPS: CoachmarkStep[] = [
     preferredPlacement: 'right',
     mobilePlacement: 'top',
     title: 'Live Telemetry',
-    body: 'Compare status, steps taken, cells explored, backtracks, optimal ratio, and solve time against the shortest path. With several routes to the exit, see which one each mouse took. Dexis, Echelon and Fluxion explore first and then run, so their search and their fast run get rows of their own. Search Time and Run Time are what the walk would take a robot in a real maze.',
+    body: 'Compare status, steps taken, cells explored, backtracks, optimal ratio, and solve time against the shortest path. With several routes to the exit, see which one each mouse took. Dexis, Echelon, Fluxion and Genos explore first and then run, so their search and their fast run get rows of their own. Search Time and Run Time are what the walk would take a robot in a real maze.',
     note: 'When an AI mouse takes a step, a live panel with its scores appears inside this card.',
   },
   {

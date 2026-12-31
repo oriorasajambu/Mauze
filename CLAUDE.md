@@ -71,7 +71,7 @@ starts, the page solves the maze itself.
   mouse. Any change to what a value means needs a new contract version.
 - **`mauze-ai-v5` scores lookouts**, for the mouse that races the clock. Its 24 inputs are listed in
   `src/core/ai/lookoutFeatures.ts` and in the README, and `training/race_env.py` copies them, the whole mouse and its clock.
-  The same goes for those. What a model scores is the `scores` property of its contract.
+  The same goes for those. What a model scores is the `scores` property of its contract. Echelon and Genos play it.
 - **`mauze-ai-v6` is `mauze-ai-v5` for a mouse that questions its route.** `QuestionMap` changes only the order in which
   `RaceMap` asks for looks: back through the exit's other way in, then along the first path. So its fast run is proven the
   same way. Fluxion plays it with Echelon's network, so nothing trains it and it has no Python copy. Anything it does has to
@@ -87,7 +87,7 @@ starts, the page solves the maze itself.
   steps, but never the shortest fast run.
 - **The race mouse knows only the walls it has seen**, from its own cell and up to 7 cells ahead, straight on and along both
   diagonals. `RaceMap` reads a wall nowhere but in `look`, and `QuestionMap` reads none. `tests/race.test.ts` turns over the walls it never saw and expects
-  the same walk. Echelon and Fluxion are such mice. Choosing lookouts badly may cost time, but never the quickest fast run.
+  the same walk. Echelon, Fluxion and Genos are such mice. Choosing lookouts badly may cost time, but never the quickest fast run.
 - **`DriveSearch` and `timeRun(run, 'diagonal')` follow the same rules**, so the time a mouse plans with is the one it gets.
   Tests check both against a search written another way. Change them together.
 - **The Python engine copy must match the TypeScript one.** After changing the generator, exit picker, `Rng`,
