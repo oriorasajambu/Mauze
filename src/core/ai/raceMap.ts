@@ -1,4 +1,4 @@
-import { DriveSearch, type MousePlace } from '../driveSearch';
+import { DriveSearch, type MousePlace, SAME_TIME } from '../driveSearch';
 import type { Thought } from '../events';
 import { lookAhead } from '../frontSensor';
 import { DIRECTIONS, type MazeGrid, hasWallByIndex, neighborIndex, toCoords } from '../maze';
@@ -36,8 +36,11 @@ export interface UnseenSides {
 
 /** `seenShareNear` looks at the cells at most this many rows and columns away. */
 const NEARBY_RADIUS = 3;
-/** Two drives that differ by less take the same time. Only the order of their sums is different. */
-const SAME_TIME = 1e-9;
+/**
+ * After so many checks for a quicker drive, the mouse works out the times to the exit anew. The older they are, the longer
+ * each check takes, and new ones take about as long as 16 checks that have them.
+ */
+const CHECKS_PER_UPDATE = 16;
 
 /**
  * What a mouse knows that sees the walls of the cell it comes into, and those ahead: straight on and along both
@@ -89,7 +92,10 @@ export class RaceMap {
   private readonly lookoutDrives: DriveSearch;
   private readonly hopefulDrives: DriveSearch;
   /** From when the mouse first looked for a quicker drive. The walls it has seen since only make the times longer. */
+  private firstSecondsToExit: Float64Array | null = null;
+  /** The same from at most `CHECKS_PER_UPDATE` checks ago, so nearer to the truth */
   private leastSecondsToExit: Float64Array | null = null;
+  private checksForQuicker = 0;
 
   constructor(
     protected readonly maze: MazeGrid,
@@ -341,14 +347,8 @@ export class RaceMap {
 
   /** The cells on the quickest hopeful drive where it crosses a wall nobody has seen, if it beats the best known one */
   protected whereQuickerCouldBe(): number[] {
-    const { start, exit, knownDrives, hopefulDrives, offsets } = this;
-    this.leastSecondsToExit ??= hopefulDrives.leastSecondsTo(exit);
-    const atLeast = this.leastSecondsToExit;
-    const fromStart: MousePlace = { cell: start, side: null };
-    knownDrives.startFrom(fromStart, { cell: exit, atLeast });
-    const limit = knownDrives.reachTarget() - SAME_TIME;
-    hopefulDrives.startFrom(fromStart, { cell: exit, atLeast, limit });
-    if (hopefulDrives.reachTarget() === Infinity) return [];
+    const { start, hopefulDrives, offsets } = this;
+    if (!this.findQuickerDrive()) return [];
 
     const cells = new Set<number>();
     let from = start;
@@ -360,6 +360,31 @@ export class RaceMap {
       from = to;
     }
     return [...cells];
+  }
+
+  /**
+   * Let `hopefulDrives` find the quickest hopeful drive from start to exit. Returns whether it beats the best known one.
+   *
+   * The latest times to the exit make that a short search. But where drives are equally quick, the times it goes by decide
+   * which one it finds, and so where the mouse looks. It always takes the one that the first times lead to.
+   */
+  private findQuickerDrive(): boolean {
+    const { exit, knownDrives, hopefulDrives } = this;
+    const fromStart: MousePlace = { cell: this.start, side: null };
+    if (this.checksForQuicker++ % CHECKS_PER_UPDATE === 0) {
+      this.leastSecondsToExit = hopefulDrives.leastSecondsTo(exit);
+      this.firstSecondsToExit ??= this.leastSecondsToExit;
+    }
+    const atLeast = this.leastSecondsToExit!;
+    knownDrives.startFrom(fromStart, { cell: exit, atLeast });
+    const limit = knownDrives.reachTarget() - SAME_TIME;
+    hopefulDrives.startFrom(fromStart, { cell: exit, atLeast, limit });
+    if (hopefulDrives.reachTarget() === Infinity) return false;
+    if (!hopefulDrives.isOnlyQuickest()) {
+      hopefulDrives.startFrom(fromStart, { cell: exit, atLeast: this.firstSecondsToExit!, limit });
+      hopefulDrives.reachTarget();
+    }
+    return true;
   }
 
   private dropSeenCells(): void {
